@@ -1,0 +1,56 @@
+name: build-avr-kernel
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Checkout this repo
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Get linux-perpetua
+        run: |
+          git clone --depth 1 -b perpetua/v7.3 https://github.com/denialwm/linux-perpetua.git k
+
+      - name: Apply avr port patch
+        run: |
+          cd k
+          git apply --binary ../avr-port.patch
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential flex bison bc libssl-dev libelf-dev pahole zstd clang lld llvm
+
+      - name: Configure avr
+        run: |
+          cd k
+          ARCH=arm64 LLVM=1 devices/config avr ../build-avr
+
+      - name: Build
+        run: |
+          cd k
+          make ARCH=arm64 LLVM=1 O=../build-avr -j4 Image modules
+
+      - name: Pack
+        run: |
+          mkdir -p out
+          cp build-avr/arch/arm64/boot/Image out/Image
+          cp build-avr/arch/arm64/boot/dts/qcom/alor-avr-base.dtb out/ 2>/dev/null || true
+          cp build-avr/.config out/kernel.config
+          cp build-avr/System.map out/ 2>/dev/null || true
+          tar czf out/modules.tar.gz -C build-avr/modules . 2>/dev/null || true
+          (cd build-avr && find . -name '*.ko' | tar czf ../out/modules-ko.tar.gz -T -) 2>/dev/null || true
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: avr-kernel
+          path: out/*
