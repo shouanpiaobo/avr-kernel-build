@@ -20654,10 +20654,10 @@ index c071b3031..22912ee1c 100644
 +obj-$(CONFIG_PINCTRL_ALOR) += pinctrl-alor.o
 diff --git a/drivers/pinctrl/qcom/pinctrl-alor.c b/drivers/pinctrl/qcom/pinctrl-alor.c
 new file mode 100644
-index 000000000..f3aa8a1e2
+index 000000000..188314364
 --- /dev/null
 +++ b/drivers/pinctrl/qcom/pinctrl-alor.c
-@@ -0,0 +1,2549 @@
+@@ -0,0 +1,2547 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Copyright (c) 2024-2025 Qualcomm Innovation Center, Inc. All rights reserved.
@@ -20700,8 +20700,6 @@ index 000000000..f3aa8a1e2
 +		.intr_polarity_bit = 1,		\
 +		.intr_detection_bit = 2,	\
 +		.intr_detection_width = 2,	\
-+		.wake_reg = REG_BASE + wake_off,	\
-+		.wake_bit = bit,		\
 +		.funcs = (int[]){			\
 +			msm_mux_gpio, /* gpio mode */	\
 +			msm_mux_##f1,			\
