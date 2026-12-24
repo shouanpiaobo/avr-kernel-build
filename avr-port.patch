@@ -17106,10 +17106,10 @@ index 4f273d6ee..0632e296d 100644
 +obj-$(CONFIG_CLK_ALOR_GCC) += gcc-alor.o
 diff --git a/drivers/clk/qcom/gcc-alor.c b/drivers/clk/qcom/gcc-alor.c
 new file mode 100644
-index 000000000..20a3a6086
+index 000000000..1a255d88e
 --- /dev/null
 +++ b/drivers/clk/qcom/gcc-alor.c
-@@ -0,0 +1,3441 @@
+@@ -0,0 +1,3433 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
@@ -18428,7 +18428,7 @@ index 000000000..20a3a6086
 +			},
 +			.num_parents = 1,
 +			.flags = CLK_SET_RATE_PARENT,
-+			.ops = &clk_branch2_hw_ctl_ops,
++			.ops = &clk_branch2_ops,
 +		},
 +	},
 +};
@@ -19813,7 +19813,7 @@ index 000000000..20a3a6086
 +			},
 +			.num_parents = 1,
 +			.flags = CLK_SET_RATE_PARENT,
-+			.ops = &clk_branch2_hw_ctl_ops,
++			.ops = &clk_branch2_ops,
 +		},
 +	},
 +};
@@ -19853,7 +19853,7 @@ index 000000000..20a3a6086
 +			},
 +			.num_parents = 1,
 +			.flags = CLK_SET_RATE_PARENT,
-+			.ops = &clk_branch2_hw_ctl_ops,
++			.ops = &clk_branch2_ops,
 +		},
 +	},
 +};
@@ -19893,7 +19893,7 @@ index 000000000..20a3a6086
 +			},
 +			.num_parents = 1,
 +			.flags = CLK_SET_RATE_PARENT,
-+			.ops = &clk_branch2_hw_ctl_ops,
++			.ops = &clk_branch2_ops,
 +		},
 +	},
 +};
@@ -19987,7 +19987,7 @@ index 000000000..20a3a6086
 +			},
 +			.num_parents = 1,
 +			.flags = CLK_SET_RATE_PARENT,
-+			.ops = &clk_branch2_hw_ctl_ops,
++			.ops = &clk_branch2_ops,
 +		},
 +	},
 +};
@@ -20453,8 +20453,6 @@ index 000000000..20a3a6086
 +	.num_clks = ARRAY_SIZE(gcc_alor_clocks),
 +	.resets = gcc_alor_resets,
 +	.num_resets = ARRAY_SIZE(gcc_alor_resets),
-+	.clk_regulators = gcc_alor_regulators,
-+	.num_clk_regulators = ARRAY_SIZE(gcc_alor_regulators),
 +	.gdscs = gcc_alor_gdscs,
 +	.num_gdscs = ARRAY_SIZE(gcc_alor_gdscs),
 +};
@@ -20523,17 +20521,11 @@ index 000000000..20a3a6086
 +	return ret;
 +}
 +
-+static void gcc_alor_sync_state(struct device *dev)
-+{
-+	qcom_cc_sync_state(dev, &gcc_alor_desc);
-+}
-+
 +static struct platform_driver gcc_alor_driver = {
 +	.probe = gcc_alor_probe,
 +	.driver = {
 +		.name = "gcc-alor",
 +		.of_match_table = gcc_alor_match_table,
-+		.sync_state = gcc_alor_sync_state,
 +	},
 +};
 +
