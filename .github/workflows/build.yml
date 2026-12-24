@@ -37,7 +37,7 @@ jobs:
       - name: Build
         run: |
           cd k
-          make ARCH=arm64 LLVM=1 O=../build-avr -j4 Image modules
+          make ARCH=arm64 LLVM=1 O=../build-avr -j$(nproc) Image modules
 
       - name: Pack
         run: |
