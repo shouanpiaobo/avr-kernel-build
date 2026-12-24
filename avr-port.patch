@@ -17106,10 +17106,10 @@ index 4f273d6ee..0632e296d 100644
 +obj-$(CONFIG_CLK_ALOR_GCC) += gcc-alor.o
 diff --git a/drivers/clk/qcom/gcc-alor.c b/drivers/clk/qcom/gcc-alor.c
 new file mode 100644
-index 000000000..8390ca9c8
+index 000000000..20a3a6086
 --- /dev/null
 +++ b/drivers/clk/qcom/gcc-alor.c
-@@ -0,0 +1,3525 @@
+@@ -0,0 +1,3441 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
@@ -17510,8 +17510,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_2,
 +	.freq_tbl = ftbl_gcc_gp1_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &(const struct clk_init_data) {
 +		.name = "gcc_gp1_clk_src",
 +		.parent_data = gcc_parent_data_2,
@@ -17527,8 +17525,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_2,
 +	.freq_tbl = ftbl_gcc_gp1_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &(const struct clk_init_data) {
 +		.name = "gcc_gp2_clk_src",
 +		.parent_data = gcc_parent_data_2,
@@ -17544,8 +17540,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_2,
 +	.freq_tbl = ftbl_gcc_gp1_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &(const struct clk_init_data) {
 +		.name = "gcc_gp3_clk_src",
 +		.parent_data = gcc_parent_data_2,
@@ -17566,8 +17560,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_6,
 +	.freq_tbl = ftbl_gcc_pcie_0_aux_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &(const struct clk_init_data) {
 +		.name = "gcc_pcie_0_aux_clk_src",
 +		.parent_data = gcc_parent_data_6,
@@ -17583,8 +17575,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_pcie_0_aux_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &(const struct clk_init_data) {
 +		.name = "gcc_pcie_0_phy_aux_clk_src",
 +		.parent_data = gcc_parent_data_0,
@@ -17626,8 +17616,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_pdm2_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &(const struct clk_init_data) {
 +		.name = "gcc_pdm2_clk_src",
 +		.parent_data = gcc_parent_data_0,
@@ -17643,8 +17631,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_pcie_0_aux_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &(const struct clk_init_data) {
 +		.name = "gcc_qupv3_i2c_s0_clk_src",
 +		.parent_data = gcc_parent_data_0,
@@ -17660,8 +17646,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_pcie_0_aux_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &(const struct clk_init_data) {
 +		.name = "gcc_qupv3_i2c_s1_clk_src",
 +		.parent_data = gcc_parent_data_0,
@@ -17677,8 +17661,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_pcie_0_aux_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &(const struct clk_init_data) {
 +		.name = "gcc_qupv3_i2c_s2_clk_src",
 +		.parent_data = gcc_parent_data_0,
@@ -17694,8 +17676,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_pcie_0_aux_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &(const struct clk_init_data) {
 +		.name = "gcc_qupv3_i2c_s3_clk_src",
 +		.parent_data = gcc_parent_data_0,
@@ -17711,8 +17691,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_pcie_0_aux_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &(const struct clk_init_data) {
 +		.name = "gcc_qupv3_i2c_s4_clk_src",
 +		.parent_data = gcc_parent_data_0,
@@ -17759,8 +17737,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_5,
 +	.freq_tbl = ftbl_gcc_qupv3_wrap1_qspi_ref_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &gcc_qupv3_wrap1_qspi_ref_clk_src_init,
 +};
 +
@@ -17800,8 +17776,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_qupv3_wrap1_s0_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &gcc_qupv3_wrap1_s0_clk_src_init,
 +};
 +
@@ -17819,8 +17793,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_qupv3_wrap1_s0_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &gcc_qupv3_wrap1_s1_clk_src_init,
 +};
 +
@@ -17856,8 +17828,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_qupv3_wrap1_s3_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &gcc_qupv3_wrap1_s3_clk_src_init,
 +};
 +
@@ -17875,8 +17845,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_qupv3_wrap1_s0_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &gcc_qupv3_wrap1_s4_clk_src_init,
 +};
 +
@@ -17894,8 +17862,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_qupv3_wrap1_s3_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &gcc_qupv3_wrap1_s5_clk_src_init,
 +};
 +
@@ -17913,8 +17879,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_qupv3_wrap1_s3_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &gcc_qupv3_wrap1_s6_clk_src_init,
 +};
 +
@@ -17932,8 +17896,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_qupv3_wrap1_s3_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &gcc_qupv3_wrap1_s7_clk_src_init,
 +};
 +
@@ -17951,8 +17913,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_qupv3_wrap1_s0_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &gcc_qupv3_wrap2_s0_clk_src_init,
 +};
 +
@@ -17970,8 +17930,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_qupv3_wrap1_s0_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &gcc_qupv3_wrap2_s1_clk_src_init,
 +};
 +
@@ -17989,8 +17947,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_qupv3_wrap1_s0_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &gcc_qupv3_wrap2_s2_clk_src_init,
 +};
 +
@@ -18008,8 +17964,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_qupv3_wrap1_s0_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &gcc_qupv3_wrap2_s3_clk_src_init,
 +};
 +
@@ -18027,8 +17981,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_qupv3_wrap1_s3_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &gcc_qupv3_wrap2_s4_clk_src_init,
 +};
 +
@@ -18046,8 +17998,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_qupv3_wrap1_s3_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &gcc_qupv3_wrap2_s5_clk_src_init,
 +};
 +
@@ -18088,8 +18038,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_qupv3_wrap2_s6_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &gcc_qupv3_wrap2_s6_clk_src_init,
 +};
 +
@@ -18107,8 +18055,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_qupv3_wrap1_s0_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &gcc_qupv3_wrap2_s7_clk_src_init,
 +};
 +
@@ -18123,8 +18069,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_1,
 +	.freq_tbl = ftbl_gcc_qupv3_wrap3_ibi_ctrl_0_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &(const struct clk_init_data) {
 +		.name = "gcc_qupv3_wrap3_ibi_ctrl_0_clk_src",
 +		.parent_data = gcc_parent_data_1,
@@ -18148,8 +18092,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_qupv3_wrap1_s0_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &gcc_qupv3_wrap3_s0_clk_src_init,
 +};
 +
@@ -18167,8 +18109,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_qupv3_wrap1_s0_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &gcc_qupv3_wrap3_s1_clk_src_init,
 +};
 +
@@ -18186,8 +18126,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_qupv3_wrap1_s3_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &gcc_qupv3_wrap3_s2_clk_src_init,
 +};
 +
@@ -18205,8 +18143,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_qupv3_wrap1_s3_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &gcc_qupv3_wrap3_s3_clk_src_init,
 +};
 +
@@ -18224,8 +18160,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_qupv3_wrap1_s0_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &gcc_qupv3_wrap3_s4_clk_src_init,
 +};
 +
@@ -18243,8 +18177,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_qupv3_wrap2_s6_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &gcc_qupv3_wrap3_s5_clk_src_init,
 +};
 +
@@ -18265,8 +18197,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_8,
 +	.freq_tbl = ftbl_gcc_sdcc2_apps_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &(const struct clk_init_data) {
 +		.name = "gcc_sdcc2_apps_clk_src",
 +		.parent_data = gcc_parent_data_8,
@@ -18290,8 +18220,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_3,
 +	.freq_tbl = ftbl_gcc_ufs_phy_axi_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &(const struct clk_init_data) {
 +		.name = "gcc_ufs_phy_axi_clk_src",
 +		.parent_data = gcc_parent_data_3,
@@ -18307,8 +18235,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_3,
 +	.freq_tbl = ftbl_gcc_ufs_phy_axi_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &(const struct clk_init_data) {
 +		.name = "gcc_ufs_phy_ice_core_clk_src",
 +		.parent_data = gcc_parent_data_3,
@@ -18330,8 +18256,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_4,
 +	.freq_tbl = ftbl_gcc_ufs_phy_phy_aux_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &(const struct clk_init_data) {
 +		.name = "gcc_ufs_phy_phy_aux_clk_src",
 +		.parent_data = gcc_parent_data_4,
@@ -18347,8 +18271,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_3,
 +	.freq_tbl = ftbl_gcc_ufs_phy_axi_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &(const struct clk_init_data) {
 +		.name = "gcc_ufs_phy_unipro_core_clk_src",
 +		.parent_data = gcc_parent_data_3,
@@ -18372,8 +18294,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_usb30_prim_master_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &(const struct clk_init_data) {
 +		.name = "gcc_usb30_prim_master_clk_src",
 +		.parent_data = gcc_parent_data_0,
@@ -18389,8 +18309,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_0,
 +	.freq_tbl = ftbl_gcc_pcie_0_aux_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &(const struct clk_init_data) {
 +		.name = "gcc_usb30_prim_mock_utmi_clk_src",
 +		.parent_data = gcc_parent_data_0,
@@ -18406,8 +18324,6 @@ index 000000000..8390ca9c8
 +	.hid_width = 5,
 +	.parent_map = gcc_parent_map_6,
 +	.freq_tbl = ftbl_gcc_pcie_0_aux_clk_src,
-+	.enable_safe_config = true,
-+	.flags = HW_CLK_CTRL_MODE,
 +	.clkr.hw.init = &(const struct clk_init_data) {
 +		.name = "gcc_usb3_prim_phy_aux_clk_src",
 +		.parent_data = gcc_parent_data_6,
