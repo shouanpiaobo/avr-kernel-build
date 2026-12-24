@@ -17106,10 +17106,10 @@ index 4f273d6ee..0632e296d 100644
 +obj-$(CONFIG_CLK_ALOR_GCC) += gcc-alor.o
 diff --git a/drivers/clk/qcom/gcc-alor.c b/drivers/clk/qcom/gcc-alor.c
 new file mode 100644
-index 000000000..5b2886550
+index 000000000..8390ca9c8
 --- /dev/null
 +++ b/drivers/clk/qcom/gcc-alor.c
-@@ -0,0 +1,3517 @@
+@@ -0,0 +1,3525 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
@@ -17134,6 +17134,14 @@ index 000000000..5b2886550
 +#include "common.h"
 +#include "gdsc.h"
 +#include "reset.h"
++/* Mainline dropped the vendor clock-state flags; keep the driver self-contained. */
++#ifndef HW_CLK_CTRL_MODE
++#define HW_CLK_CTRL_MODE	BIT(1)
++#endif
++#ifndef CLK_DONT_HOLD_STATE
++#define CLK_DONT_HOLD_STATE	0
++#endif
++
 +
 +
 +
