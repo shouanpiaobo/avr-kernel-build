@@ -4,9 +4,12 @@ on top of avr-port.patch inside the cloned linux-perpetua tree.
 
 Stage 1: TLMM reserved ranges, ramoops, portrait 1440x3168 fbcon, relaxed
          fdt-handoff, mainline apps_rsc/rpmhcc, disable incompatible early nodes.
-Stage 2: Mainline TCSR (kaanapali), APPS SMMU, GCC USB GDSCs, SPMI + PMIH010x
-         eUSB2 repeater, USB HS gadget (SSH 10.77.71.2 + fastbootd), UFS storage,
-         and fw_devlink unblocking on gcc-alor / apps_rsc.
+Stage 2: Mainline TCSR (kaanapali), APPS SMMU, 36-bit soc dma-ranges, 19.2 MHz
+         bi_tcxo_div2 for GCC, GCC USB GDSCs, SPMI + PMIH010x eUSB2 repeater,
+         USB HS gadget (SSH 10.77.71.2 + fastbootd), and UFS storage.
+Stage 3: DRM SimpleDRM (/dev/dri/card0 for Denial WM Wayland desktop), PMK8850
+         (Power/Vol-Down/RTC/reboot-mode), PMH0101 (Vol-Up + RPMh touch rails),
+         AI Assist key, and QUPv3 SE4 SPI + Goodix GT9916 touchscreen.
 """
 from pathlib import Path
 
@@ -26,7 +29,15 @@ def replace_once(path: Path, old: str, new: str, label: str) -> None:
     print(f"[fix_avr] applied: {label}")
 
 
-# 1. Fix alor-avr-base.dts (Stage 1 + Stage 2 SMMU, fixed rails, USB HS gadget, UFS)
+# 1a. Add input/regulator headers to alor-avr-base.dts
+OLD_INC = """#include "alor-moto-common-base.dtsi" """.rstrip()
+
+NEW_INC = """#include "alor-moto-common-base.dtsi"
+#include <dt-bindings/input/linux-event-codes.h>"""
+
+replace_once(DTS, OLD_INC, NEW_INC, "alor-avr-base.dts input/regulator headers")
+
+# 1b. Fix alor-avr-base.dts (Stage 1 + Stage 2 + Stage 3)
 OLD_BASE = """/* Perpetua: replace the bootloader's vendor tree (base "alor SoC" + dtbo "avr") */
 / {
 \treserved-memory {
@@ -62,6 +73,20 @@ OLD_BASE = """/* Perpetua: replace the bootloader's vendor tree (base "alor SoC"
 NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger an XPU crash */
 &tlmm {
 \tgpio-reserved-ranges = <36 8>, <46 1>, <56 4>, <72 4>, <148 2>;
+
+\tkey_ai_default: key-ai-default-state {
+\t\tpins = "gpio124";
+\t\tfunction = "gpio";
+\t\tbias-pull-up;
+\t\tinput-enable;
+\t};
+
+\tts_int_active: ts-int-active-state {
+\t\tpins = "gpio55";
+\t\tfunction = "gpio";
+\t\tdrive-strength = <8>;
+\t\tbias-pull-up;
+\t};
 };
 
 /* Unblock fw_devlink on gcc-alor and feed 19.2 MHz bi_tcxo_div2 (matching kaanapali) */
@@ -82,12 +107,108 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \tcompatible = "qcom,kaanapali-smmu-500", "qcom,smmu-500", "arm,mmu-500";
 };
 
-/* Switch SPMI PMIC arbiter to mainline driver and expose PMIH010x eUSB2 repeater (spmi0 SID 7) */
+/* Expose PMH0101 RPMh regulators (B_E0) for touchscreen power rails (mainline modes: 1=LPM, 2=AUTO) */
+&apps_rsc {
+\tregulators-pmh0101 {
+\t\tcompatible = "qcom,pmh0101-rpmh-regulators";
+\t\tqcom,pmic-id = "B_E0";
+
+\t\tvreg_l4b_1p8: ldo4 {
+\t\t\tregulator-name = "vreg_l4b_1p8";
+\t\t\tregulator-min-microvolt = <1800000>;
+\t\t\tregulator-max-microvolt = <1800000>;
+\t\t\tregulator-initial-mode = <2>;
+\t\t\tregulator-allow-set-load;
+\t\t\tregulator-allowed-modes = <1 2>;
+\t\t};
+
+\t\tvreg_l14b_3p2: ldo14 {
+\t\t\tregulator-name = "vreg_l14b_3p2";
+\t\t\tregulator-min-microvolt = <3200000>;
+\t\t\tregulator-max-microvolt = <3200000>;
+\t\t\tregulator-initial-mode = <2>;
+\t\t\tregulator-allow-set-load;
+\t\t\tregulator-allowed-modes = <1 2>;
+\t\t};
+\t};
+};
+
+/* Switch SPMI PMIC arbiter to mainline driver and expose PMK8850 (SID 0), PMH0101 (SID 1), PMIH010x (SID 7) */
 &pmic_arbiter {
 \tcompatible = "qcom,kaanapali-spmi-pmic-arb", "qcom,glymur-spmi-pmic-arb";
 };
 
 &spmi0_bus {
+\tpmk8850: pmic@0 {
+\t\tcompatible = "qcom,pmk8850", "qcom,spmi-pmic";
+\t\treg = <0x0 SPMI_USID>;
+\t\t#address-cells = <1>;
+\t\t#size-cells = <0>;
+
+\t\tpmk8850_pon: pon@1300 {
+\t\t\tcompatible = "qcom,pmk8350-pon";
+\t\t\treg = <0x1300>, <0x800>;
+\t\t\treg-names = "hlos", "pbs";
+
+\t\t\tpon_pwrkey: pwrkey {
+\t\t\t\tcompatible = "qcom,pmk8350-pwrkey";
+\t\t\t\tinterrupts = <0x0 0x13 0x7 IRQ_TYPE_EDGE_BOTH>;
+\t\t\t\tlinux,code = <KEY_POWER>;
+\t\t\t};
+
+\t\t\tpon_resin: resin {
+\t\t\t\tcompatible = "qcom,pmk8350-resin";
+\t\t\t\tinterrupts = <0x0 0x13 0x6 IRQ_TYPE_EDGE_BOTH>;
+\t\t\t\tlinux,code = <KEY_VOLUMEDOWN>;
+\t\t\t};
+\t\t};
+
+\t\tpmk8850_rtc: rtc@6100 {
+\t\t\tcompatible = "qcom,pmk8350-rtc";
+\t\t\treg = <0x6100>, <0x6200>;
+\t\t\treg-names = "rtc", "alarm";
+\t\t\tinterrupts = <0x0 0x62 0x1 IRQ_TYPE_EDGE_RISING>;
+\t\t};
+
+\t\tpmk8850_sdam_2: nvram@7100 {
+\t\t\tcompatible = "qcom,spmi-sdam";
+\t\t\treg = <0x7100>;
+\t\t\t#address-cells = <1>;
+\t\t\t#size-cells = <1>;
+\t\t\tranges = <0 0x7100 0x100>;
+
+\t\t\treboot_reason: reboot-reason@48 {
+\t\t\t\treg = <0x48 0x1>;
+\t\t\t\tbits = <1 7>;
+\t\t\t};
+\t\t};
+\t};
+
+\tpmh0101: pmic@1 {
+\t\tcompatible = "qcom,pmh0101", "qcom,spmi-pmic";
+\t\treg = <0x1 SPMI_USID>;
+\t\t#address-cells = <1>;
+\t\t#size-cells = <0>;
+
+\t\tpmh0101_gpios: gpio@8800 {
+\t\t\tcompatible = "qcom,pmh0101-gpio", "qcom,spmi-gpio";
+\t\t\treg = <0x8800>;
+\t\t\tgpio-controller;
+\t\t\tgpio-ranges = <&pmh0101_gpios 0 0 18>;
+\t\t\t#gpio-cells = <2>;
+\t\t\tinterrupt-controller;
+\t\t\t#interrupt-cells = <2>;
+
+\t\t\tvol_up_n: vol-up-n-state {
+\t\t\t\tpins = "gpio6";
+\t\t\t\tfunction = "normal";
+\t\t\t\tinput-enable;
+\t\t\t\tbias-pull-up;
+\t\t\t\tpower-source = <1>;
+\t\t\t};
+\t\t};
+\t};
+
 \tpmih010x_pmic: pmic@7 {
 \t\tcompatible = "qcom,pmih0108", "qcom,spmi-pmic";
 \t\treg = <0x7 SPMI_USID>;
@@ -101,6 +222,39 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\t\tvdd3-supply = <&vreg_usb_vdd3>;
 \t\t\t#phy-cells = <0>;
 \t\t};
+\t};
+};
+
+/* QUPv3 SE4 SPI -> Goodix GT9916 touchscreen (FIFO mode, no ICC/DMA deps) */
+&qupv3_se4_i2c {
+\tstatus = "disabled";
+};
+
+&i3c2 {
+\tstatus = "disabled";
+};
+
+&qupv3_se4_spi {
+\tcompatible = "qcom,geni-spi";
+\tclock-names = "se";
+\t/delete-property/ interconnects;
+\t/delete-property/ interconnect-names;
+\t/delete-property/ dmas;
+\t/delete-property/ dma-names;
+\tstatus = "okay";
+
+\ttouchscreen@0 {
+\t\tcompatible = "goodix,gt9916";
+\t\treg = <0>;
+\t\tspi-max-frequency = <10000000>;
+\t\tinterrupts-extended = <&tlmm 55 IRQ_TYPE_EDGE_FALLING>;
+\t\treset-gpios = <&tlmm 161 GPIO_ACTIVE_LOW>;
+\t\tavdd-supply = <&vreg_l14b_3p2>;
+\t\tvddio-supply = <&vreg_l4b_1p8>;
+\t\tpinctrl-names = "default";
+\t\tpinctrl-0 = <&ts_int_active>;
+\t\ttouchscreen-size-x = <1440>;
+\t\ttouchscreen-size-y = <3168>;
 \t};
 };
 
@@ -156,6 +310,38 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\tcont_splash_mem: cont-splash@fc800000 {
 \t\t\treg = <0x0 0xfc800000 0x0 0x2b00000>;
 \t\t\tno-map;
+\t\t};
+\t};
+
+\treboot-mode {
+\t\tcompatible = "nvmem-reboot-mode";
+\t\tnvmem-cells = <&reboot_reason>;
+\t\tnvmem-cell-names = "reboot-mode";
+\t\tmode-recovery = <0x01>;
+\t\tmode-bootloader = <0x02>;
+\t};
+
+\tgpio-keys {
+\t\tcompatible = "gpio-keys";
+\t\tpinctrl-names = "default";
+\t\tpinctrl-0 = <&vol_up_n>, <&key_ai_default>;
+
+\t\tkey-volume-up {
+\t\t\tlabel = "Volume Up";
+\t\t\tlinux,code = <KEY_VOLUMEUP>;
+\t\t\tgpios = <&pmh0101_gpios 6 GPIO_ACTIVE_LOW>;
+\t\t\tdebounce-interval = <15>;
+\t\t\tlinux,can-disable;
+\t\t\twakeup-source;
+\t\t};
+
+\t\tkey-ai-assist {
+\t\t\tlabel = "AI Assist";
+\t\t\tlinux,code = <KEY_SEARCH>;
+\t\t\tgpios = <&tlmm 124 GPIO_ACTIVE_LOW>;
+\t\t\tdebounce-interval = <15>;
+\t\t\tlinux,can-disable;
+\t\t\twakeup-source;
 \t\t};
 \t};
 
@@ -238,7 +424,7 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\tranges;
 
 \t\t/delete-property/ stdout-path;
-\t\tbootargs = "rdinit=/init console=tty0 loglevel=7 ignore_loglevel fw_devlink=permissive deferred_probe_timeout=3 clk_ignore_unused pd_ignore_unused cpuidle.off=1 fbcon=nodefer,font:TER16x32 panic=20 bootconfig";
+\t\tbootargs = "rdinit=/init console=tty0 loglevel=7 ignore_loglevel fw_devlink=permissive clk_ignore_unused pd_ignore_unused cpuidle.off=1 fbcon=nodefer,font:TER16x32 panic=20 bootconfig";
 
 \t\tfdt-handoff {
 \t\t\tstock-compatible = "qcom,avr", "motorola,avr",
@@ -249,7 +435,7 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\t\tkeep-bootargs = "androidboot.slot_suffix=";
 \t\t};
 
-\t\t/* Bring-up console: ABL's splash framebuffer, portrait 1440x3168 */
+\t\t/* SimpleDRM / simple-framebuffer on ABL's splash framebuffer, portrait 1440x3168 */
 \t\tframebuffer: framebuffer@fc800000 {
 \t\t\tcompatible = "simple-framebuffer";
 \t\t\treg = <0x0 0xfc800000 0x0 (1440 * 3168 * 4)>;
@@ -430,7 +616,7 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t};
 };"""
 
-replace_once(DTS, OLD_BASE, NEW_BASE, "alor-avr-base.dts Stage 1+2 fixes")
+replace_once(DTS, OLD_BASE, NEW_BASE, "alor-avr-base.dts Stage 1+2+3 fixes")
 
 # 2. Fix GICv3 ITS address-cells mismatch in alor.dtsi
 OLD_GIC = """\t\t#address-cells = <1>;
@@ -562,133 +748,13 @@ NEW_RSC = """\tapps_rsc: apps_rsc_drv2: rsc@18900000 {
 
 replace_once(DTSI, OLD_RSC, NEW_RSC, "alor.dtsi mainline apps_rsc + rpmhcc")
 
-# 5. Patch gcc-alor.c: retain USB GDSCs + add on-screen bring-up diagnostic summary
-OLD_GCC_INC = """#include <linux/platform_device.h>
-#include <linux/regmap.h>"""
-
-NEW_GCC_INC = """#include <linux/delay.h>
-#include <linux/of_platform.h>
-#include <linux/platform_device.h>
-#include <linux/regmap.h>
-#include <soc/qcom/cmd-db.h>"""
-
-replace_once(GCC_C, OLD_GCC_INC, NEW_GCC_INC, "gcc-alor.c diag includes")
-
-OLD_GCC_PROBE = """static int gcc_alor_probe(struct platform_device *pdev)
-{
-\tstruct regmap *regmap;
-\tint ret;
-
-\tregmap = qcom_cc_map(pdev, &gcc_alor_desc);
-\tif (IS_ERR(regmap))
-\t\treturn PTR_ERR(regmap);
-
-\tret = qcom_cc_register_rcg_dfs(regmap, gcc_dfs_clocks,
-\t\t\t\t       ARRAY_SIZE(gcc_dfs_clocks));
-\tif (ret)
-\t\treturn ret;
-
-\tgcc_alor_gdscs[GCC_USB30_PRIM_GDSC] = NULL;
+# 5. Keep USB GDSCs registered in gcc-alor.c (remove downstream CAF nulling)
+OLD_GDSC = """\tgcc_alor_gdscs[GCC_USB30_PRIM_GDSC] = NULL;
 \tgcc_alor_gdscs[GCC_USB3_PHY_GDSC] = NULL;"""
 
-NEW_GCC_PROBE = """static int avr_gcc_calls;
-static int avr_gcc_stage;
-static int avr_gcc_ret = -999;
+NEW_GDSC = """\t/* Keep USB GDSCs registered for mainline dwc3-qcom */"""
 
-static int gcc_alor_probe(struct platform_device *pdev)
-{
-\tstruct regmap *regmap;
-\tint ret;
-
-\tavr_gcc_calls++;
-\tavr_gcc_stage = 1;
-\tregmap = qcom_cc_map(pdev, &gcc_alor_desc);
-\tif (IS_ERR(regmap)) {
-\t\tavr_gcc_ret = PTR_ERR(regmap);
-\t\treturn avr_gcc_ret;
-\t}
-
-\tavr_gcc_stage = 2;
-\tret = qcom_cc_register_rcg_dfs(regmap, gcc_dfs_clocks,
-\t\t\t\t       ARRAY_SIZE(gcc_dfs_clocks));
-\tif (ret) {
-\t\tavr_gcc_ret = ret;
-\t\treturn ret;
-\t}
-
-\tavr_gcc_stage = 3;
-\t/* Keep USB GDSCs registered for mainline dwc3-qcom */"""
-
-replace_once(GCC_C, OLD_GCC_PROBE, NEW_GCC_PROBE, "gcc-alor.c retain USB GDSCs + probe tracking")
-
-OLD_GCC_END = """\tret = qcom_cc_really_probe(&pdev->dev, &gcc_alor_desc, regmap);
-\tif (ret) {
-\t\tdev_err(&pdev->dev, "Failed to register GCC clocks ret=%d\\n", ret);
-\t\treturn ret;
-\t}
-
-\tdev_info(&pdev->dev, "Registered GCC clocks\\n");
-
-\treturn ret;
-}"""
-
-NEW_GCC_END = """\tret = qcom_cc_really_probe(&pdev->dev, &gcc_alor_desc, regmap);
-\tavr_gcc_stage = 4;
-\tavr_gcc_ret = ret;
-\tif (ret) {
-\t\tdev_err(&pdev->dev, "Failed to register GCC clocks ret=%d\\n", ret);
-\t\treturn ret;
-\t}
-
-\tdev_info(&pdev->dev, "Registered GCC clocks\\n");
-
-\treturn ret;
-}
-
-static int __init avr_bringup_diag(void)
-{
-\tstatic const struct {
-\t\tconst char *label;
-\t\tconst char *path;
-\t} nodes[] = {
-\t\t{ "apps_rsc",     "/soc/rsc@18900000" },
-\t\t{ "rpmhcc",       "/soc/rsc@18900000/clock-controller" },
-\t\t{ "gcc",          "/soc/clock-controller@100000" },
-\t\t{ "tcsrcc",       "/soc/clock-controller@1fc0000" },
-\t\t{ "apps_smmu",    "/soc/apps-smmu@15000000" },
-\t\t{ "tlmm",         "/soc/pinctrl@f000000" },
-\t\t{ "pmic_arb",     "/soc/arbiter@c400000" },
-\t\t{ "eusb2_rptr",   "/soc/arbiter@c400000/spmi@c426000/pmic@7/phy@fd00" },
-\t\t{ "usb_hsphy",    "/soc/phy@88e3000" },
-\t\t{ "usb_mainline", "/soc/usb@a600000" },
-\t\t{ "ufs_mem_phy",  "/soc/phy@1d80000" },
-\t\t{ "ufs_mem_hc",   "/soc/ufs@1d84000" },
-\t};
-\tint i;
-
-\tmsleep(5000);
-\tpr_emerg("\\n========== AVR BRING-UP DIAG ==========\\n");
-\tpr_emerg("AVR-DIAG: cmd_db_ready=%d gcc_calls=%d stage=%d ret=%d\\n",
-\t\t cmd_db_ready(), avr_gcc_calls, avr_gcc_stage, avr_gcc_ret);
-
-\tfor (i = 0; i < ARRAY_SIZE(nodes); i++) {
-\t\tstruct device_node *np = of_find_node_by_path(nodes[i].path);
-\t\tstruct platform_device *pdev = np ? of_find_device_by_node(np) : NULL;
-
-\t\tpr_emerg("AVR-DIAG: %-12s np=%d pdev=%d drv=%s\\n",
-\t\t\t nodes[i].label, !!np, !!pdev,
-\t\t\t (pdev && pdev->dev.driver) ? pdev->dev.driver->name : "NONE");
-\t\tif (pdev)
-\t\t\tput_device(&pdev->dev);
-\t\tof_node_put(np);
-\t}
-\tpr_emerg("========== PAUSING 6s FOR PHOTO ==========\\n");
-\tmsleep(6000);
-\treturn 0;
-}
-late_initcall_sync(avr_bringup_diag);"""
-
-replace_once(GCC_C, OLD_GCC_END, NEW_GCC_END, "gcc-alor.c late_initcall_sync diag hook")
+replace_once(GCC_C, OLD_GDSC, NEW_GDSC, "gcc-alor.c retain USB GDSCs")
 
 # 6. Enable built-in TCSR clock controller in alor.config
 OLD_CFG = """CONFIG_CLK_ALOR_GCC=y
@@ -700,15 +766,21 @@ CONFIG_PINCTRL_ALOR=y"""
 
 replace_once(CFG, OLD_CFG, NEW_CFG, "alor.config enable CONFIG_CLK_KAANAPALI_TCSRCC=y")
 
-# 7. Enable readable HiDPI TER16x32 font in devices/avr/kernel.config
+# 7. Switch to SimpleDRM (/dev/dri/card0), built-in GENI SPI + Goodix Berlin touch + reboot-mode
 OLD_DEV_CFG = """CONFIG_FRAMEBUFFER_CONSOLE=y
 CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY=y"""
 
-NEW_DEV_CFG = """CONFIG_FRAMEBUFFER_CONSOLE=y
+NEW_DEV_CFG = """# CONFIG_FB_SIMPLE is not set
+CONFIG_DRM_SIMPLEDRM=y
+CONFIG_DRM_FBDEV_EMULATION=y
+CONFIG_FRAMEBUFFER_CONSOLE=y
 CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY=y
 CONFIG_FONTS=y
-CONFIG_FONT_TER16x32=y"""
+CONFIG_FONT_TER16x32=y
+CONFIG_NVMEM_REBOOT_MODE=y
+CONFIG_SPI_QCOM_GENI=y
+CONFIG_TOUCHSCREEN_GOODIX_BERLIN_SPI=y"""
 
-replace_once(DEV_CFG, OLD_DEV_CFG, NEW_DEV_CFG, "devices/avr/kernel.config enable TER16x32 font")
+replace_once(DEV_CFG, OLD_DEV_CFG, NEW_DEV_CFG, "devices/avr/kernel.config Stage 3 SimpleDRM + SPI touch + reboot-mode")
 
-print("[fix_avr] all Stage 1+2+diag fixes applied successfully")
+print("[fix_avr] all Stage 1+2+3 fixes applied successfully")
