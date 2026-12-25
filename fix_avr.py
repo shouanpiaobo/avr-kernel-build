@@ -64,10 +64,17 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \tgpio-reserved-ranges = <36 8>, <46 1>, <56 4>, <72 4>, <148 2>;
 };
 
-/* Unblock fw_devlink on gcc-alor (downstream VDD_CX/MX_LEVEL have no mainline driver) */
+/* Unblock fw_devlink on gcc-alor and feed 19.2 MHz bi_tcxo_div2 (matching kaanapali) */
 &gcc {
 \t/delete-property/ vdd_cx-supply;
 \t/delete-property/ vdd_mx-supply;
+\tclocks = <&bi_tcxo_div2>,
+\t\t <&pcie_0_pipe_clk>,
+\t\t <&sleep_clk>,
+\t\t <&ufs_phy_rx_symbol_0_clk>,
+\t\t <&ufs_phy_rx_symbol_1_clk>,
+\t\t <&ufs_phy_tx_symbol_0_clk>,
+\t\t <&usb3_phy_wrapper_gcc_usb30_pipe_clk>;
 };
 
 /* Switch APPS SMMU to mainline qcom,smmu-500 (preserves bootloader display SMRs) */
@@ -253,9 +260,21 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\t\tmemory-region = <&cont_splash_mem>;
 \t\t};
 \t};
+
+\t/* 19.2 MHz bi_tcxo for GCC (RPMH_CXO_CLK is 38.4 MHz = xo_board / 2) */
+\tbi_tcxo_div2: bi-tcxo-div2-clk {
+\t\tcompatible = "fixed-factor-clock";
+\t\t#clock-cells = <0>;
+\t\tclocks = <&rpmhcc RPMH_CXO_CLK>;
+\t\tclock-mult = <1>;
+\t\tclock-div = <2>;
+\t};
 };
 
 &soc {
+\t/* Match anoc_1_qtb 36-bit IOVA limit so SMMU does not hand 40-bit IOVAs to UFS/USB */
+\tdma-ranges = <0x0 0x0 0x0 0x0 0x10 0x0>;
+
 \t/* Mainline USB2 eUSB2 PHY + DWC3 peripheral gadget (SSH 10.77.71.2 + fastbootd) */
 \tusb_hsphy: phy@88e3000 {
 \t\tcompatible = "qcom,kaanapali-m31-eusb2-phy",
@@ -663,8 +682,8 @@ static int __init avr_bringup_diag(void)
 \t\t\tput_device(&pdev->dev);
 \t\tof_node_put(np);
 \t}
-\tpr_emerg("========== PAUSING 25s FOR PHOTO ==========\\n");
-\tmsleep(25000);
+\tpr_emerg("========== PAUSING 6s FOR PHOTO ==========\\n");
+\tmsleep(6000);
 \treturn 0;
 }
 late_initcall_sync(avr_bringup_diag);"""
