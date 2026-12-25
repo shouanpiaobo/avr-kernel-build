@@ -9,10 +9,10 @@ index b14790e7c..7737d93d7 100644
 +dtb-$(CONFIG_ARCH_QCOM)	+= alor-avr-base.dtb
 diff --git a/arch/arm64/boot/dts/qcom/alor-avr-base.dts b/arch/arm64/boot/dts/qcom/alor-avr-base.dts
 new file mode 100644
-index 000000000..43cf255de
+index 000000000..6fbae8141
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/alor-avr-base.dts
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,58 @@
 +/* Copyright (c) 2025, The Linux Foundation. All rights reserved.
 + *
 + * This program is free software; you can redistribute it and/or modify
@@ -50,10 +50,24 @@ index 000000000..43cf255de
 +/* Perpetua: replace the bootloader's vendor tree (base "alor SoC" + dtbo "avr") */
 +/ {
 +	chosen {
++		#address-cells = <2>;
++		#size-cells = <2>;
++		ranges;
++
 +		fdt-handoff {
 +			stock-compatible = "qcom,alor-qrd", "qcom,alor", "qcom,qrd";
 +			stock-model = "avr", "Qualcomm Technologies, Inc. Alor SoC";
 +			keep-initrd;
++		};
++
++		/* Bring-up console: ABL's splash framebuffer, 3168x1440 */
++		framebuffer: framebuffer@fc800000 {
++			compatible = "simple-framebuffer";
++			reg = <0x0 0xfc800000 0x0 (3168 * 1440 * 4)>;
++			width = <3168>;
++			height = <1440>;
++			stride = <(3168 * 4)>;
++			format = "a8r8g8b8";
 +		};
 +	};
 +};
@@ -17080,14 +17094,16 @@ index 000000000..e47f47d50
 +boot=android-gki
 diff --git a/devices/avr/kernel.config b/devices/avr/kernel.config
 new file mode 100644
-index 000000000..d2af525da
+index 000000000..13ff55189
 --- /dev/null
 +++ b/devices/avr/kernel.config
-@@ -0,0 +1,4 @@
+@@ -0,0 +1,6 @@
 +# SPDX-License-Identifier: GPL-2.0
 +# Lenovo Legion Y70 (avr) — SoC alor (SM8845)
 +# Mainline port skeleton. Panel: BOE ili97701A; touch: Goodix Berlin (THP).
 +CONFIG_BUILTIN_DTB_NAME="qcom/alor-avr-base"
++CONFIG_FRAMEBUFFER_CONSOLE=y
++CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY=y
 diff --git a/drivers/clk/qcom/Kconfig b/drivers/clk/qcom/Kconfig
 index 5727446ca..afdca405d 100644
 --- a/drivers/clk/qcom/Kconfig
