@@ -4,8 +4,9 @@ on top of avr-port.patch inside the cloned linux-perpetua tree.
 
 Stage 1: TLMM reserved ranges, ramoops, portrait 1440x3168 fbcon, relaxed
          fdt-handoff, mainline apps_rsc/rpmhcc, disable incompatible early nodes.
-Stage 2: Mainline TCSR (kaanapali), APPS SMMU, GCC USB GDSCs, USB HS gadget
-         (SSH 10.77.71.2 + fastbootd), and UFS storage (phy@1d80000 + ufs@1d84000).
+Stage 2: Mainline TCSR (kaanapali), APPS SMMU, GCC USB GDSCs, SPMI + PMIH010x
+         eUSB2 repeater, USB HS gadget (SSH 10.77.71.2 + fastbootd), UFS storage,
+         and fw_devlink unblocking on gcc-alor / apps_rsc.
 """
 from pathlib import Path
 
@@ -62,9 +63,37 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \tgpio-reserved-ranges = <36 8>, <46 1>, <56 4>, <72 4>, <148 2>;
 };
 
+/* Unblock fw_devlink on gcc-alor (downstream VDD_CX/MX_LEVEL have no mainline driver) */
+&gcc {
+\t/delete-property/ vdd_cx-supply;
+\t/delete-property/ vdd_mx-supply;
+};
+
 /* Switch APPS SMMU to mainline qcom,smmu-500 (preserves bootloader display SMRs) */
 &apps_smmu {
 \tcompatible = "qcom,kaanapali-smmu-500", "qcom,smmu-500", "arm,mmu-500";
+};
+
+/* Switch SPMI PMIC arbiter to mainline driver and expose PMIH010x eUSB2 repeater (spmi0 SID 7) */
+&pmic_arbiter {
+\tcompatible = "qcom,kaanapali-spmi-pmic-arb", "qcom,glymur-spmi-pmic-arb";
+};
+
+&spmi0_bus {
+\tpmih010x_pmic: pmic@7 {
+\t\tcompatible = "qcom,pmih0108", "qcom,spmi-pmic";
+\t\treg = <0x7 SPMI_USID>;
+\t\t#address-cells = <1>;
+\t\t#size-cells = <0>;
+
+\t\tpmih010x_eusb2_rptr: phy@fd00 {
+\t\t\tcompatible = "qcom,pm8550b-eusb2-repeater";
+\t\t\treg = <0xfd00>;
+\t\t\tvdd18-supply = <&vreg_usb_vdd18>;
+\t\t\tvdd3-supply = <&vreg_usb_vdd3>;
+\t\t\t#phy-cells = <0>;
+\t\t};
+\t};
 };
 
 /* Disable downstream nodes replaced by mainline nodes or incompatible during bring-up */
@@ -141,6 +170,24 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\tregulator-boot-on;
 \t};
 
+\tvreg_usb_vdd18: regulator-usb-vdd18 {
+\t\tcompatible = "regulator-fixed";
+\t\tregulator-name = "vreg_usb_vdd18";
+\t\tregulator-min-microvolt = <1800000>;
+\t\tregulator-max-microvolt = <1800000>;
+\t\tregulator-always-on;
+\t\tregulator-boot-on;
+\t};
+
+\tvreg_usb_vdd3: regulator-usb-vdd3 {
+\t\tcompatible = "regulator-fixed";
+\t\tregulator-name = "vreg_usb_vdd3";
+\t\tregulator-min-microvolt = <3080000>;
+\t\tregulator-max-microvolt = <3080000>;
+\t\tregulator-always-on;
+\t\tregulator-boot-on;
+\t};
+
 \tvreg_ufs_vcc: regulator-ufs-vcc {
 \t\tcompatible = "regulator-fixed";
 \t\tregulator-name = "vreg_ufs_vcc";
@@ -183,7 +230,7 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\tranges;
 
 \t\t/delete-property/ stdout-path;
-\t\tbootargs = "rdinit=/init console=tty0 loglevel=7 ignore_loglevel clk_ignore_unused pd_ignore_unused cpuidle.off=1 fbcon=nodefer panic=20 bootconfig";
+\t\tbootargs = "rdinit=/init console=tty0 loglevel=7 ignore_loglevel fw_devlink=permissive clk_ignore_unused pd_ignore_unused cpuidle.off=1 fbcon=nodefer panic=20 bootconfig";
 
 \t\tfdt-handoff {
 \t\t\tstock-compatible = "qcom,avr", "motorola,avr",
@@ -218,6 +265,7 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\tresets = <&gcc GCC_QUSB2PHY_PRIM_BCR>;
 \t\tvdd-supply = <&vreg_usb_vdd>;
 \t\tvdda12-supply = <&vreg_usb_vdda12>;
+\t\tphys = <&pmih010x_eusb2_rptr>;
 \t\t#phy-cells = <0>;
 \t\tstatus = "okay";
 \t};
@@ -385,7 +433,16 @@ NEW_GIC = """\t\t#address-cells = <2>;
 
 replace_once(DTSI, OLD_GIC, NEW_GIC, "alor.dtsi GICv3 ITS 2-cell reg")
 
-# 3. Convert tcsrcc to mainline qcom,kaanapali-tcsr (0x1fc0000 + 0x15044..0x1505c)
+# 3. Merge tcsr syscon into mainline tcsrcc (0x1fc0000 + 0x15044..0x1505c)
+OLD_TCSR_SYSCON = """\ttcsr: syscon@1fc0000 {
+\t\tcompatible = "syscon";
+\t\treg = <0x0 0x1fc0000 0x0 0x30000>;
+\t};"""
+
+NEW_TCSR_SYSCON = """\t/* tcsr merged into tcsrcc: clock-controller@1fc0000 */"""
+
+replace_once(DTSI, OLD_TCSR_SYSCON, NEW_TCSR_SYSCON, "alor.dtsi remove duplicate tcsr syscon")
+
 OLD_TCSR = """\ttcsrcc: clock-controller@1fd5044 {
 \t\tcompatible = "qcom,canoe-tcsrcc", "syscon";
 \t\treg = <0x0 0x1fd5044 0x0 0x1c>;
@@ -394,7 +451,7 @@ OLD_TCSR = """\ttcsrcc: clock-controller@1fd5044 {
 \t\t#reset-cells = <1>;
 \t};"""
 
-NEW_TCSR = """\ttcsrcc: clock-controller@1fc0000 {
+NEW_TCSR = """\ttcsr: tcsrcc: clock-controller@1fc0000 {
 \t\tcompatible = "qcom,kaanapali-tcsr", "syscon";
 \t\treg = <0x0 0x01fc0000 0x0 0x30000>;
 \t\tclocks = <&rpmhcc RPMH_CXO_CLK>;
@@ -457,7 +514,6 @@ NEW_RSC = """\tapps_rsc: apps_rsc_drv2: rsc@18900000 {
 \t\tinterrupts = <GIC_SPI 3 IRQ_TYPE_LEVEL_HIGH>,
 \t\t\t     <GIC_SPI 4 IRQ_TYPE_LEVEL_HIGH>,
 \t\t\t     <GIC_SPI 5 IRQ_TYPE_LEVEL_HIGH>;
-\t\tpower-domains = <&CLUSTER_PD2>;
 
 \t\tqcom,drv-id = <2>;
 \t\tqcom,tcs-offset = <0xd00>;
