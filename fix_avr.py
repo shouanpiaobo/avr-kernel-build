@@ -80,13 +80,6 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\tbias-pull-up;
 \t\tinput-enable;
 \t};
-
-\tts_int_active: ts-int-active-state {
-\t\tpins = "gpio55";
-\t\tfunction = "gpio";
-\t\tdrive-strength = <8>;
-\t\tbias-pull-up;
-\t};
 };
 
 /* Unblock fw_devlink on gcc-alor and feed 19.2 MHz bi_tcxo_div2 (matching kaanapali) */
@@ -106,31 +99,6 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 &apps_smmu {
 \tcompatible = "qcom,kaanapali-smmu-500", "qcom,smmu-500", "arm,mmu-500";
 };
-
-/* Expose PMH0101 RPMh regulators (B_E0) for touchscreen power rails (mainline modes: 1=LPM, 2=AUTO) */
-&apps_rsc {
-\tregulators-pmh0101 {
-\t\tcompatible = "qcom,pmh0101-rpmh-regulators";
-\t\tqcom,pmic-id = "B_E0";
-
-\t\tvreg_l4b_1p8: ldo4 {
-\t\t\tregulator-name = "vreg_l4b_1p8";
-\t\t\tregulator-min-microvolt = <1800000>;
-\t\t\tregulator-max-microvolt = <1800000>;
-\t\t\tregulator-initial-mode = <2>;
-\t\t\tregulator-allow-set-load;
-\t\t\tregulator-allowed-modes = <1 2>;
-\t\t};
-
-\t\tvreg_l14b_3p2: ldo14 {
-\t\t\tregulator-name = "vreg_l14b_3p2";
-\t\t\tregulator-min-microvolt = <3200000>;
-\t\t\tregulator-max-microvolt = <3200000>;
-\t\t\tregulator-initial-mode = <2>;
-\t\t\tregulator-allow-set-load;
-\t\t\tregulator-allowed-modes = <1 2>;
-\t\t};
-\t};
 };
 
 /* Switch SPMI PMIC arbiter to mainline driver and expose PMK8850 (SID 0), PMH0101 (SID 1), PMIH010x (SID 7) */
@@ -222,39 +190,6 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\t\tvdd3-supply = <&vreg_usb_vdd3>;
 \t\t\t#phy-cells = <0>;
 \t\t};
-\t};
-};
-
-/* QUPv3 SE4 SPI -> Goodix GT9916 touchscreen (FIFO mode, no ICC/DMA deps) */
-&qupv3_se4_i2c {
-\tstatus = "disabled";
-};
-
-&i3c2 {
-\tstatus = "disabled";
-};
-
-&qupv3_se4_spi {
-\tcompatible = "qcom,geni-spi";
-\tclock-names = "se";
-\t/delete-property/ interconnects;
-\t/delete-property/ interconnect-names;
-\t/delete-property/ dmas;
-\t/delete-property/ dma-names;
-\tstatus = "okay";
-
-\ttouchscreen@0 {
-\t\tcompatible = "goodix,gt9916";
-\t\treg = <0>;
-\t\tspi-max-frequency = <10000000>;
-\t\tinterrupts-extended = <&tlmm 55 IRQ_TYPE_EDGE_FALLING>;
-\t\treset-gpios = <&tlmm 161 GPIO_ACTIVE_LOW>;
-\t\tavdd-supply = <&vreg_l14b_3p2>;
-\t\tvddio-supply = <&vreg_l4b_1p8>;
-\t\tpinctrl-names = "default";
-\t\tpinctrl-0 = <&ts_int_active>;
-\t\ttouchscreen-size-x = <1440>;
-\t\ttouchscreen-size-y = <3168>;
 \t};
 };
 
@@ -766,7 +701,7 @@ CONFIG_PINCTRL_ALOR=y"""
 
 replace_once(CFG, OLD_CFG, NEW_CFG, "alor.config enable CONFIG_CLK_KAANAPALI_TCSRCC=y")
 
-# 7. Switch to SimpleDRM (/dev/dri/card0), built-in GENI SPI + Goodix Berlin touch + reboot-mode
+# 7. Switch to SimpleDRM (/dev/dri/card0) + reboot-mode (defer SPI touch until QUP ICC is ready)
 OLD_DEV_CFG = """CONFIG_FRAMEBUFFER_CONSOLE=y
 CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY=y"""
 
@@ -777,10 +712,8 @@ CONFIG_FRAMEBUFFER_CONSOLE=y
 CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY=y
 CONFIG_FONTS=y
 CONFIG_FONT_TER16x32=y
-CONFIG_NVMEM_REBOOT_MODE=y
-CONFIG_SPI_QCOM_GENI=y
-CONFIG_TOUCHSCREEN_GOODIX_BERLIN_SPI=y"""
+CONFIG_NVMEM_REBOOT_MODE=y"""
 
-replace_once(DEV_CFG, OLD_DEV_CFG, NEW_DEV_CFG, "devices/avr/kernel.config Stage 3 SimpleDRM + SPI touch + reboot-mode")
+replace_once(DEV_CFG, OLD_DEV_CFG, NEW_DEV_CFG, "devices/avr/kernel.config Stage 3.1 SimpleDRM + reboot-mode")
 
 print("[fix_avr] all Stage 1+2+3 fixes applied successfully")
