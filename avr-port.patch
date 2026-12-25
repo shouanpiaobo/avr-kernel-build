@@ -12541,7 +12541,7 @@ index 000000000..3154ed0a7
 +};
 diff --git a/arch/arm64/boot/dts/qcom/alor.dtsi b/arch/arm64/boot/dts/qcom/alor.dtsi
 new file mode 100644
-index 000000000..aeca65d66
+index 000000000..113a303a2
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/alor.dtsi
 @@ -0,0 +1,3744 @@
@@ -12584,7 +12584,7 @@ index 000000000..aeca65d66
 +
 +
 +	chosen: chosen {
-+		bootargs = "loglevel=7 panic=60";
++		bootargs = "console=tty0 loglevel=7 panic=60";
 +		stdout-path = "/soc/qcom,qupv3_1_geni_se@ac0000/qcom,qup_uart@a9c000:115200n8";
 +	};
 +
