@@ -23,6 +23,7 @@ jobs:
         run: |
           cd k
           git apply --binary ../avr-port.patch
+          python3 ../fix_avr.py
 
       - name: Install tools
         run: |
