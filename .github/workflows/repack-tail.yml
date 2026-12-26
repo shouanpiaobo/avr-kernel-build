@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: Repack tail.erofs (GT9916K coord mode test + THP frame delta probe)
+      - name: Repack tail.erofs (GT9916K THP matrix layout & orientation probe)
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -49,7 +49,8 @@ jobs:
           done
           {
             printf '\033[2J\033[H'
-            echo "=== GT9916K COORD MODE + THP FRAME PROBE ==="
+            echo "=== GT9916K THP MATRIX LAYOUT & ORIENTATION ==="
+            ls -l /dev/uinput 2>&1 || true
             python3 -u - << 'PYEOF'
           import struct, time
           p = "/sys/bus/spi/devices/spi4.0/registers"
@@ -57,23 +58,6 @@ jobs:
               with open(p, "rb", buffering=0) as f:
                   f.seek(addr)
                   return f.read(n)
-          def wreg(addr, data):
-              with open(p, "r+b", buffering=0) as f:
-                  f.seek(addr)
-                  f.write(data)
-          def send_cmd(cmd_addr, cmd, payload=b""):
-              ln = 4 + len(payload)
-              body = bytes([0, 0, ln, cmd]) + payload
-              cs = sum(body[2:]) & 0xFFFF
-              pkt = body + struct.pack("<H", cs)
-              pkt = pkt + b"\x00" * (16 - len(pkt))
-              wreg(cmd_addr, pkt)
-              for _ in range(10):
-                  time.sleep(0.01)
-                  rep = rreg(cmd_addr, 8)
-                  if rep[1] not in (0x00, 0x02):
-                      return rep
-              return rreg(cmd_addr, 8)
 
           raw_len = struct.unpack("<H", rreg(0x10070, 2))[0]
           ic = rreg(0x10070, min(raw_len, 512))
@@ -82,44 +66,50 @@ jobs:
           for _ in range(5):
               off += 1 + ic[off] * 2
           vals = struct.unpack_from("<IHIHIHIHIHHHBBHHHHIHH", ic, off)
-          cmd_addr = vals[0]
           frm_addr, frm_hlen, fw_attr, fw_log = vals[8], vals[9], vals[10], vals[11]
-          sty_l, mut_l, slf_l, noi_l, td_addr = vals[14], vals[15], vals[16], vals[17], vals[18]
-          print(f"drv={drv} sen={sen} frm=0x{frm_addr:x} hlen={frm_hlen} attr={fw_attr} log={fw_log}")
-          print(f"sty={sty_l} mut={mut_l} slf={slf_l} noi={noi_l} td=0x{td_addr:x} cmd=0x{cmd_addr:x}")
-
-          # 1. Capture baseline THP mutual frame BEFORE touching (DON'T TOUCH YET)
+          mut_l = vals[15]
           mut_off = frm_hlen + fw_attr + fw_log
-          f0 = rreg(frm_addr, mut_off + drv * sen * 2 + 16)
-          base = struct.unpack_from(f"<{drv*sen}h", f0, mut_off)
-          print(f"BASE mut_off={mut_off} hdr={f0[:16].hex()} min={min(base)} max={max(base)}")
+          N = drv * sen
+          print(f"drv={drv} sen={sen} N={N} mut_off={mut_off} mut_l={mut_l} extra={mut_l - N*2}")
 
-          # 2. Try switching to coordinate mode (cmd 0x90 data=0x00)
-          rep90 = send_cmd(cmd_addr, 0x90, b"\x00")
-          print(f"CMD 0x90(00) reply={rep90.hex()}")
-          time.sleep(0.2)
-          print("===> NOW HOLD FINGER ON SCREEN FOR 5s! <===")
-          time.sleep(3.0)
-          td = rreg(td_addr, 26)
-          print(f"AFTER 0x90 td={td.hex()}")
-          if td[0] == 0:
-              rep00 = send_cmd(cmd_addr, 0x00, b"")
-              print(f"CMD 0x00() reply={rep00.hex()}")
-              time.sleep(1.5)
-              td2 = rreg(td_addr, 26)
-              print(f"AFTER 0x00 td={td2.hex()}")
-              # Switch back to raw/frame if needed or read current frame delta
-              f1 = rreg(frm_addr, mut_off + drv * sen * 2 + 16)
-              cur = struct.unpack_from(f"<{drv*sen}h", f1, mut_off)
-              diffs = [(cur[i] - base[i], i // sen, i % sen) for i in range(drv * sen)]
-              top_pos = sorted(diffs, reverse=True)[:4]
-              top_neg = sorted(diffs)[:4]
-              print(f"FRAME DELTA hdr={f1[:16].hex()}")
-              print(f"  top+: {top_pos}")
-              print(f"  top-: {top_neg}")
+          # Read 4 idle frames (DON'T TOUCH!)
+          def read_mut_raw():
+              return rreg(frm_addr + mut_off, mut_l)
+
+          m0 = read_mut_raw()
+          print("mut_hdr[0..35]:", m0[:36].hex())
+          print("mut_tail[-16:]:", m0[-16:].hex())
+          # Try candidate offsets 0, 2, 4, 8, 12, 16, 20, 24, 28, 30
+          words = struct.unpack(f"<{mut_l//2}h", m0)
+          print("first 20 int16:", list(words[:20]))
+          print("last  12 int16:", list(words[-12:]))
+
+          # Find where constant-ish sensor baseline starts: collect 4 idle frames
+          frames = [struct.unpack(f"<{mut_l//2}h", read_mut_raw()) for _ in range(4)]
+          base = [sum(f[i] for f in frames) // 4 for i in range(len(words))]
+          noise = max(abs(frames[3][i] - base[i]) for i in range(16, len(words) - 4))
+          print(f"IDLE max_noise={noise}")
+
+          def measure(label):
+              print(f"===> TOUCH & HOLD [{label}] FOR 4s! <===")
+              time.sleep(3.5)
+              best = None
+              for _ in range(5):
+                  cur = struct.unpack(f"<{mut_l//2}h", read_mut_raw())
+                  diffs = [(cur[i] - base[i], i) for i in range(len(words))]
+                  mx = max(diffs, key=lambda x: abs(x[0]))
+                  if best is None or abs(mx[0]) > abs(best[0]):
+                      best = (mx[0], mx[1], diffs)
+                  time.sleep(0.08)
+              dval, idx, diffs = best
+              top5 = sorted(diffs, key=lambda x: abs(x[0]), reverse=True)[:6]
+              print(f"[{label}] peak={dval} at word_idx={idx}")
+              print(f"  top6(delta,word_idx): {top5}")
+
+          measure("TOP-LEFT")
+          measure("BOTTOM-RIGHT")
+          print("=== DONE! TAKE PHOTO NOW ===")
           PYEOF
-            echo "=== goodix_config.cfg (first 12 lines) ==="
-            head -n 12 /run/stock-firmware/vendor_a/etc/thp/goodix_config.cfg 2>/dev/null | cut -c1-88
           } > /dev/tty1 2>&1
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
