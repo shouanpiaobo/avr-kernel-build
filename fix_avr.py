@@ -26,6 +26,7 @@ CAT_C = ROOT / "drivers/gpu/drm/msm/adreno/a6xx_catalog.c"
 UBWC_C = ROOT / "drivers/soc/qcom/ubwc_config.c"
 IDS_H = ROOT / "include/dt-bindings/arm/qcom,ids.h"
 SOCINFO_C = ROOT / "drivers/soc/qcom/socinfo.c"
+RPMHPD_C = ROOT / "drivers/pmdomain/qcom/rpmhpd.c"
 CFG = ROOT / "arch/arm64/configs/alor.config"
 DEV_CFG = ROOT / "devices/avr/kernel.config"
 
@@ -604,6 +605,11 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 
 \t\tqcom,gmu = <&gmu>;
 \t\t#cooling-cells = <2>;
+
+\t\tgpu_zap_shader: zap-shader {
+\t\t\tmemory-region = <&gpu_microcode_mem>;
+\t\t\tfirmware-name = "qcom/gen80900_zap.mbn";
+\t\t};
 
 \t\tgpu_opp_table: opp-table {
 \t\t\tcompatible = "operating-points-v2-adreno",
@@ -1341,6 +1347,70 @@ NEW_SOCINFO = """\t{ qcom_board_id(QCS615) },
 \t{ qcom_board_id(SM8845) },"""
 
 replace_once(SOCINFO_C, OLD_SOCINFO, NEW_SOCINFO, "socinfo.c SM8845")
+
+# 5e. Guard rpmhpd against Molokai zero-level gmxc.lvl underflow and prevent
+#     rpmhpd_sync_state() from dropping bootloader CX/MX/EBI/MMCX rails when
+#     gxclkctl (currently the sole DT consumer of &rpmhpd) finishes probing.
+OLD_RPMHPD_AGG = """\tif (pd->state_synced) {
+\t\tto_active_sleep(pd, corner, &this_active_corner, &this_sleep_corner);"""
+
+NEW_RPMHPD_AGG = """\tif (!pd->level_count)
+\t\treturn 0;
+
+\tif (pd->state_synced) {
+\t\tto_active_sleep(pd, corner, &this_active_corner, &this_sleep_corner);"""
+
+replace_once(RPMHPD_C, OLD_RPMHPD_AGG, NEW_RPMHPD_AGG, "rpmhpd.c guard zero-level aggregate")
+
+OLD_RPMHPD_PERF = """\tguard(mutex)(&rpmhpd_lock);
+
+\tfor (i = 0; i < pd->level_count; i++)"""
+
+NEW_RPMHPD_PERF = """\tguard(mutex)(&rpmhpd_lock);
+
+\tif (!pd->level_count)
+\t\treturn 0;
+
+\tfor (i = 0; i < pd->level_count; i++)"""
+
+replace_once(RPMHPD_C, OLD_RPMHPD_PERF, NEW_RPMHPD_PERF, "rpmhpd.c guard zero-level perf")
+
+OLD_RPMHPD_SYNC = """static void rpmhpd_sync_state(struct device *dev)
+{
+\tconst struct rpmhpd_desc *desc = of_device_get_match_data(dev);
+\tstruct rpmhpd **rpmhpds = desc->rpmhpds;
+\tunsigned int corner;
+\tstruct rpmhpd *pd;
+\tunsigned int i;
+\tint ret;
+
+\tof_genpd_sync_state(dev->of_node);
+
+\tmutex_lock(&rpmhpd_lock);
+\tfor (i = 0; i < desc->num_pds; i++) {
+\t\tpd = rpmhpds[i];
+\t\tif (!pd)
+\t\t\tcontinue;
+
+\t\tpd->state_synced = true;
+\t\tif (pd->enabled)
+\t\t\tcorner = max(pd->corner, pd->enable_corner);
+\t\telse
+\t\t\tcorner = 0;
+
+\t\tret = rpmhpd_aggregate_corner(pd, corner);
+\t\tif (ret)
+\t\t\tdev_err(dev, "failed to sync %s\\n", pd->res_name);
+\t}
+\tmutex_unlock(&rpmhpd_lock);
+}"""
+
+NEW_RPMHPD_SYNC = """static void rpmhpd_sync_state(struct device *dev)
+{
+\tdev_info(dev, "skipping rpmhpd sync_state to preserve bootloader rails\\n");
+}"""
+
+replace_once(RPMHPD_C, OLD_RPMHPD_SYNC, NEW_RPMHPD_SYNC, "rpmhpd.c preserve bootloader rails on sync_state")
 
 # 6. Enable built-in TCSR + GPUCC/GXCLKCTL clock controllers in alor.config
 OLD_CFG = """CONFIG_CLK_ALOR_GCC=y

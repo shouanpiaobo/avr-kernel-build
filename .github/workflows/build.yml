@@ -58,11 +58,13 @@ jobs:
           mkdir -p "tail-stage/$REL/libexec" "tail-stage/$REL/firmware/qcom"
           curl -fsSL https://raw.githubusercontent.com/denialwm/phonewave/main/image/stock-firmware \
             -o "tail-stage/$REL/libexec/stock-firmware"
+          sed -i 's#mount -t ext4 -o ro,noload "$dev" "$mnt/$name" 2>/dev/null ||#mount -t ext4 -o ro,noload "$dev" "$mnt/$name" 2>/dev/null || mount -t vfat -o ro "$dev" "$mnt/$name" 2>/dev/null ||#' \
+            "tail-stage/$REL/libexec/stock-firmware"
           chmod 755 "tail-stage/$REL/libexec/stock-firmware"
           cat > "tail-stage/$REL/stock-firmware.conf" << 'EOF'
           release=avr-stock
-          mounts="vendor=super/vendor$slot vendor_a=super/vendor_a"
-          firmware="qcom=vendor/firmware:vendor_a/firmware"
+          mounts="vendor=super/vendor$slot vendor_a=super/vendor_a modem=modem$slot modem_a=modem_a"
+          firmware="qcom=vendor/firmware:modem/image:vendor_a/firmware:modem_a/image"
           required=""
           EOF
           chmod 755 tail-stage
