@@ -618,105 +618,90 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\t\topp-195000000 {
 \t\t\t\topp-hz = /bits/ 64 <195000000>;
 \t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_LOW_SVS_D2>;
-\t\t\t\topp-peak-kBps = <2136718>;
 \t\t\t\tqcom,opp-acd-level = <0xc82f5ffd>;
 \t\t\t};
 
 \t\t\topp-301000000 {
 \t\t\t\topp-hz = /bits/ 64 <301000000>;
 \t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_LOW_SVS_D1>;
-\t\t\t\topp-peak-kBps = <5285156>;
 \t\t\t\tqcom,opp-acd-level = <0xc82f5ffd>;
 \t\t\t};
 
 \t\t\topp-403000000 {
 \t\t\t\topp-hz = /bits/ 64 <403000000>;
 \t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_LOW_SVS>;
-\t\t\t\topp-peak-kBps = <5285156>;
 \t\t\t\tqcom,opp-acd-level = <0xc8295ffd>;
 \t\t\t};
 
 \t\t\topp-496000000 {
 \t\t\t\topp-hz = /bits/ 64 <496000000>;
 \t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_LOW_SVS_L1>;
-\t\t\t\topp-peak-kBps = <5285156>;
 \t\t\t\tqcom,opp-acd-level = <0xc8295ffd>;
 \t\t\t};
 
 \t\t\topp-589000000 {
 \t\t\t\topp-hz = /bits/ 64 <589000000>;
 \t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_SVS>;
-\t\t\t\topp-peak-kBps = <6074218>;
 \t\t\t\tqcom,opp-acd-level = <0xc02b5ffd>;
 \t\t\t};
 
 \t\t\topp-660000000 {
 \t\t\t\topp-hz = /bits/ 64 <660000000>;
 \t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_SVS_L0>;
-\t\t\t\topp-peak-kBps = <6074218>;
 \t\t\t\tqcom,opp-acd-level = <0x882f5ffd>;
 \t\t\t};
 
 \t\t\topp-714000000 {
 \t\t\t\topp-hz = /bits/ 64 <714000000>;
 \t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_SVS_L1>;
-\t\t\t\topp-peak-kBps = <6074218>;
 \t\t\t\tqcom,opp-acd-level = <0x882f5ffd>;
 \t\t\t};
 
 \t\t\topp-732000000 {
 \t\t\t\topp-hz = /bits/ 64 <732000000>;
 \t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_SVS_L2>;
-\t\t\t\topp-peak-kBps = <8171875>;
 \t\t\t\tqcom,opp-acd-level = <0x882e5ffd>;
 \t\t\t};
 
 \t\t\topp-795000000 {
 \t\t\t\topp-hz = /bits/ 64 <795000000>;
 \t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_NOM>;
-\t\t\t\topp-peak-kBps = <12449218>;
 \t\t\t\tqcom,opp-acd-level = <0x882d5ffd>;
 \t\t\t};
 
 \t\t\topp-891000000 {
 \t\t\t\topp-hz = /bits/ 64 <891000000>;
 \t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_NOM_L1>;
-\t\t\t\topp-peak-kBps = <12449218>;
 \t\t\t\tqcom,opp-acd-level = <0xa82b5ffd>;
 \t\t\t};
 
 \t\t\topp-975000000 {
 \t\t\t\topp-hz = /bits/ 64 <975000000>;
 \t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_TURBO>;
-\t\t\t\topp-peak-kBps = <14398437>;
 \t\t\t\tqcom,opp-acd-level = <0x882b5ffd>;
 \t\t\t};
 
 \t\t\topp-1025000000 {
 \t\t\t\topp-hz = /bits/ 64 <1025000000>;
 \t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_TURBO_L0>;
-\t\t\t\topp-peak-kBps = <14398437>;
 \t\t\t\tqcom,opp-acd-level = <0xa82a5ffd>;
 \t\t\t};
 
 \t\t\topp-1075000000 {
 \t\t\t\topp-hz = /bits/ 64 <1075000000>;
 \t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_TURBO_L1>;
-\t\t\t\topp-peak-kBps = <14398437>;
 \t\t\t\tqcom,opp-acd-level = <0x882a5ffd>;
 \t\t\t};
 
 \t\t\topp-1150000000 {
 \t\t\t\topp-hz = /bits/ 64 <1150000000>;
 \t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_TURBO_L2>;
-\t\t\t\topp-peak-kBps = <18671875>;
 \t\t\t\tqcom,opp-acd-level = <0xa8295ffd>;
 \t\t\t};
 
 \t\t\topp-1225000000 {
 \t\t\t\topp-hz = /bits/ 64 <1225000000>;
 \t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_TURBO_L3>;
-\t\t\t\topp-peak-kBps = <18671875>;
 \t\t\t\tqcom,opp-acd-level = <0x88295ffd>;
 \t\t\t};
 \t\t};

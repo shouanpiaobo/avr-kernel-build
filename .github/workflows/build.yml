@@ -82,16 +82,13 @@ jobs:
             echo "=== 1. DRI & RELEASE ==="
             uname -r
             ls -la /dev/dri 2>&1
-            echo "=== 2. MOUNTS & GEN809 FW ==="
-            mount | grep -E 'modules|stock-firmware|firmware' | cut -c1-88
-            ls "/usr/lib/modules/$(uname -r)/firmware/qcom" 2>&1 | grep -iE 'gen809|zap|gmu|sqe|aqe' | tr '\n' ' '; echo
-            find /run/stock-firmware -maxdepth 3 -iname '*gen809*' 2>/dev/null | head -n 8
-            echo "=== 3. DMESG GPU/FW ==="
-            dmesg | grep -iE 'modules of|stock-firmware|msn|adreno|gmu|gpucc|gxclk|smmu|llcc|rpmhpd|gen809|zap|drm|aoss' | tail -n 28 | cut -c1-88
+            echo "=== 2. DMESG GPU/FW ==="
+            dmesg | grep -iE 'msm|adreno|gmu|gpucc|gxclk|smmu|llcc|rpmhpd|gen809|zap|drm|opp' | tail -n 26 | cut -c1-88
+            echo "=== 3. FAILED UNITS & DBUS/LOGIND ==="
+            systemctl --failed --no-pager --no-legend 2>&1 | head -n 8
+            journalctl -u dbus-broker.service -u systemd-logind.service -n 10 --no-pager -o cat 2>&1
             echo "=== 4. DENIAL SERVICE ==="
-            ls -la /etc/systemd/system/denial.service.d/ 2>&1 | tail -n 4
-            systemctl is-active denial.service 2>&1
-            journalctl -u denial.service -n 16 --no-pager -o cat 2>&1 | cut -c1-88
+            journalctl -u denial.service -n 14 --no-pager -o cat 2>&1
           } > /dev/tty1 2>&1
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
