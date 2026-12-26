@@ -91,7 +91,7 @@ jobs:
             sleep 1
             dmesg | grep -iE 'msm|adreno|gmu|zap|gen809|firmware|smmu|gpu' | tail -n 24 | cut -c1-88
           } > /dev/tty1 2>&1
-             EOF
+          EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
           mkdir -p "tail-stage/$REL/systemd/system/multi-user.target.wants"
           cat > "tail-stage/$REL/systemd/system/avr-diag.service" << 'EOF'
