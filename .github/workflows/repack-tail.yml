@@ -1,0 +1,75 @@
+name: repack-tail
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/repack-tail.yml'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  repack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install erofs-utils
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y erofs-utils
+
+      - name: Download existing avr-kernel artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          RUN_ID=$(gh run list --repo "${{ github.repository }}" --workflow build.yml --status success --limit 1 --json databaseId -q '.[0].databaseId')
+          echo "Using build.yml run: $RUN_ID"
+          mkdir -p dl out
+          gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
+          ls -lh dl/tail.erofs
+
+      - name: Repack tail.erofs (Stage 5 on-screen touch & keys diagnostic)
+        run: |
+          fsck.erofs --extract=tail-stage dl/tail.erofs
+          chmod -R u+w tail-stage
+          REL=$(ls tail-stage | head -n 1)
+          echo "Release dir: $REL"
+
+          cat > "tail-stage/$REL/libexec/avr-diag.sh" << 'EOF'
+          #!/bin/sh
+          sleep 18
+          systemctl stop denial.service getty@tty1.service 2>/dev/null || true
+          pkill -TERM deniald boot-animation 2>/dev/null || true
+          sleep 2
+          for v in /sys/class/vtconsole/vtcon*; do
+            echo 1 > "$v/bind" 2>/dev/null || true
+          done
+          {
+            printf '\033[2J\033[H'
+            echo "=== 1. INPUT DEVICES ==="
+            grep -E 'Name=|Handlers=' /proc/bus/input/devices 2>&1
+            echo "=== 2. SPI & REGULATORS ==="
+            ls -1 /sys/bus/spi/devices 2>&1 | tr '\n' ' '; echo ""
+            grep -H . /sys/class/regulator/regulator.*/name 2>/dev/null | grep -iE 'l4b|l14b|goodix|touch'
+            echo "=== 3. DEFERRED ==="
+            cat /sys/kernel/debug/devices_deferred 2>/dev/null | grep -iE 'goodix|spi|geni|qup|pm8550|gpio-keys|rpmh|ac0000|a90000' | head -n 12 | cut -c1-88
+            echo "=== 4. DMESG TOUCH/SPI/PMIC/RPMH ==="
+            dmesg | grep -iE 'goodix|geni|spi|ac0000|a90000|pm8550|pmk8|gpio-keys|rpmh-reg|l4b|l14b' | tail -n 32 | cut -c1-88
+            echo "=== 5. STOCK QUP/GOODIX FW ==="
+            find /run/stock-firmware -maxdepth 4 \( -iname '*qupv3*' -o -iname '*goodix*' -o -iname '*gt99*' -o -iname '*touch*' \) 2>/dev/null | head -n 10 | cut -c1-88
+          } > /dev/tty1 2>&1
+          EOF
+          chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
+
+          chmod 755 tail-stage
+          mkfs.erofs -b4096 -zlz4hc --all-root -T0 out/tail.erofs tail-stage
+          ls -lh out/tail.erofs
+
+      - name: Upload repacked tail.erofs
+        uses: actions/upload-artifact@v4
+        with:
+          name: avr-tail
+          path: out/tail.erofs
