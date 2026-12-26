@@ -12,6 +12,9 @@ Stage 3: DRM SimpleDRM (/dev/dri/card0), PMK8850 (Power/Vol-Down/RTC/reboot-mode
 Stage 4: Hardware Adreno 829 GPU (Molokai SM8845 GPUCC, GXCLKCTL, RPMHPD, LLCC,
          Adreno SMMU, GMU with empty-GMxC fallback, a8xx catalog + UBWC + socinfo,
          msm.separate_gpu_kms=1) and OVERLAY_FS for boot_b stock-firmware tail.
+Stage 5: Goodix GT9916 touchscreen on SPI4 (qupv3_1 + qupv3_se4_spi FIFO mode +
+         PM8550 B_E0 RPMh LDO4 1.8V / LDO14 3.2V), fix PMIC SID 1 (PM8550 12-GPIO
+         for Volume Up), and systemd.gpt_auto=0.
 """
 from pathlib import Path
 
@@ -43,7 +46,8 @@ def replace_once(path: Path, old: str, new: str, label: str) -> None:
 OLD_INC = """#include "alor-moto-common-base.dtsi" """.rstrip()
 
 NEW_INC = """#include "alor-moto-common-base.dtsi"
-#include <dt-bindings/input/linux-event-codes.h>"""
+#include <dt-bindings/input/linux-event-codes.h>
+#include <dt-bindings/regulator/qcom,rpmh-regulator.h>"""
 
 replace_once(DTS, OLD_INC, NEW_INC, "alor-avr-base.dts input/regulator headers")
 
@@ -89,6 +93,50 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\tfunction = "gpio";
 \t\tbias-pull-up;
 \t\tinput-enable;
+\t};
+
+\tqup_spi4_data_clk: qup-spi4-data-clk-state {
+\t\tmiso-pins {
+\t\t\tpins = "gpio48";
+\t\t\tfunction = "qup1_se4_l0";
+\t\t\tdrive-strength = <6>;
+\t\t\tbias-disable;
+\t\t};
+
+\t\tmosi-pins {
+\t\t\tpins = "gpio49";
+\t\t\tfunction = "qup1_se4_l1";
+\t\t\tdrive-strength = <6>;
+\t\t\tbias-disable;
+\t\t};
+
+\t\tclk-pins {
+\t\t\tpins = "gpio50";
+\t\t\tfunction = "qup1_se4_l2";
+\t\t\tdrive-strength = <6>;
+\t\t\tbias-disable;
+\t\t};
+\t};
+
+\tqup_spi4_cs: qup-spi4-cs-state {
+\t\tpins = "gpio51";
+\t\tfunction = "qup1_se4_l3";
+\t\tdrive-strength = <6>;
+\t\tbias-disable;
+\t};
+
+\tts_int_active: ts-int-active-state {
+\t\tpins = "gpio55";
+\t\tfunction = "gpio";
+\t\tdrive-strength = <8>;
+\t\tbias-pull-up;
+\t};
+
+\tts_rst_active: ts-rst-active-state {
+\t\tpins = "gpio161";
+\t\tfunction = "gpio";
+\t\tdrive-strength = <8>;
+\t\tbias-disable;
 \t};
 };
 
@@ -139,19 +187,19 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \tstatus = "disabled";
 };
 
-/* Switch SPMI PMIC arbiter to mainline driver and expose PMK8850 (SID 0), PMH0101 (SID 1), PMIH010x (SID 7) */
+/* Switch SPMI PMIC arbiter to mainline driver and expose PMK8550 (SID 0), PM8550 (SID 1), PMIH010x (SID 7) */
 &pmic_arbiter {
 \tcompatible = "qcom,kaanapali-spmi-pmic-arb", "qcom,glymur-spmi-pmic-arb";
 };
 
 &spmi0_bus {
-\tpmk8850: pmic@0 {
-\t\tcompatible = "qcom,pmk8850", "qcom,spmi-pmic";
+\tpmk8550: pmic@0 {
+\t\tcompatible = "qcom,pmk8550", "qcom,spmi-pmic";
 \t\treg = <0x0 SPMI_USID>;
 \t\t#address-cells = <1>;
 \t\t#size-cells = <0>;
 
-\t\tpmk8850_pon: pon@1300 {
+\t\tpmk8550_pon: pon@1300 {
 \t\t\tcompatible = "qcom,pmk8350-pon";
 \t\t\treg = <0x1300>, <0x800>;
 \t\t\treg-names = "hlos", "pbs";
@@ -169,14 +217,14 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\t\t};
 \t\t};
 
-\t\tpmk8850_rtc: rtc@6100 {
+\t\tpmk8550_rtc: rtc@6100 {
 \t\t\tcompatible = "qcom,pmk8350-rtc";
 \t\t\treg = <0x6100>, <0x6200>;
 \t\t\treg-names = "rtc", "alarm";
 \t\t\tinterrupts = <0x0 0x62 0x1 IRQ_TYPE_EDGE_RISING>;
 \t\t};
 
-\t\tpmk8850_sdam_2: nvram@7100 {
+\t\tpmk8550_sdam_2: nvram@7100 {
 \t\t\tcompatible = "qcom,spmi-sdam";
 \t\t\treg = <0x7100>;
 \t\t\t#address-cells = <1>;
@@ -190,17 +238,17 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\t};
 \t};
 
-\tpmh0101: pmic@1 {
-\t\tcompatible = "qcom,pmh0101", "qcom,spmi-pmic";
+\tpm8550: pmic@1 {
+\t\tcompatible = "qcom,pm8550", "qcom,spmi-pmic";
 \t\treg = <0x1 SPMI_USID>;
 \t\t#address-cells = <1>;
 \t\t#size-cells = <0>;
 
-\t\tpmh0101_gpios: gpio@8800 {
-\t\t\tcompatible = "qcom,pmh0101-gpio", "qcom,spmi-gpio";
+\t\tpm8550_gpios: gpio@8800 {
+\t\t\tcompatible = "qcom,pm8550-gpio", "qcom,spmi-gpio";
 \t\t\treg = <0x8800>;
 \t\t\tgpio-controller;
-\t\t\tgpio-ranges = <&pmh0101_gpios 0 0 18>;
+\t\t\tgpio-ranges = <&pm8550_gpios 0 0 12>;
 \t\t\t#gpio-cells = <2>;
 \t\t\tinterrupt-controller;
 \t\t\t#interrupt-cells = <2>;
@@ -228,6 +276,75 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\t\tvdd3-supply = <&vreg_usb_vdd3>;
 \t\t\t#phy-cells = <0>;
 \t\t};
+\t};
+};
+
+/* Stage 5: RPMh VRM regulators for Goodix GT9916 touchscreen (PM8550 B_E0 LDO4 1.8V & LDO14 3.2V) */
+&apps_rsc {
+\tregulators-0 {
+\t\tcompatible = "qcom,pm8550-rpmh-regulators";
+\t\tqcom,pmic-id = "B_E0";
+
+\t\tvreg_l4b_1p8: ldo4 {
+\t\t\tregulator-name = "vreg_l4b_1p8";
+\t\t\tregulator-min-microvolt = <1800000>;
+\t\t\tregulator-max-microvolt = <1800000>;
+\t\t\tregulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+\t\t};
+
+\t\tvreg_l14b_3p2: ldo14 {
+\t\t\tregulator-name = "vreg_l14b_3p2";
+\t\t\tregulator-min-microvolt = <3200000>;
+\t\t\tregulator-max-microvolt = <3200000>;
+\t\t\tregulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+\t\t};
+\t};
+};
+
+/* Stage 5: QUPv3 wrapper 1 + SPI4 (FIFO mode) + Goodix GT9916 touchscreen */
+&gpi_dma1 {
+\tstatus = "disabled";
+};
+
+&qupv3_1 {
+\t/delete-property/ iommus;
+\t/delete-property/ memory-region;
+\t/delete-property/ qcom,iommu-geometry;
+\t/delete-property/ qcom,iommu-dma;
+\tranges = <0x0 0x0 0x0 0x10000000>;
+\tstatus = "okay";
+};
+
+&qupv3_se4_spi {
+\tcompatible = "qcom,geni-spi";
+\t/delete-property/ reg-names;
+\tclock-names = "se";
+\t/delete-property/ interconnects;
+\t/delete-property/ interconnect-names;
+\t/delete-property/ dmas;
+\t/delete-property/ dma-names;
+\tpinctrl-names = "default";
+\tpinctrl-0 = <&qup_spi4_data_clk>, <&qup_spi4_cs>;
+\t/delete-property/ pinctrl-1;
+\tstatus = "okay";
+
+\ttouchscreen@0 {
+\t\tcompatible = "goodix,gt9916";
+\t\treg = <0>;
+\t\tspi-max-frequency = <15000000>;
+
+\t\tinterrupts-extended = <&tlmm 55 IRQ_TYPE_EDGE_FALLING>;
+\t\treset-gpios = <&tlmm 161 GPIO_ACTIVE_LOW>;
+
+\t\tavdd-supply = <&vreg_l14b_3p2>;
+\t\tvddio-supply = <&vreg_l4b_1p8>;
+
+\t\tpinctrl-names = "default";
+\t\tpinctrl-0 = <&ts_int_active>, <&ts_rst_active>;
+
+\t\t/* Goodix GT9916 reports in 1/16 pixel (1440*16 x 3168*16) */
+\t\ttouchscreen-size-x = <23040>;
+\t\ttouchscreen-size-y = <50688>;
 \t};
 };
 
@@ -302,7 +419,7 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\tkey-volume-up {
 \t\t\tlabel = "Volume Up";
 \t\t\tlinux,code = <KEY_VOLUMEUP>;
-\t\t\tgpios = <&pmh0101_gpios 6 GPIO_ACTIVE_LOW>;
+\t\t\tgpios = <&pm8550_gpios 6 GPIO_ACTIVE_LOW>;
 \t\t\tdebounce-interval = <15>;
 \t\t\tlinux,can-disable;
 \t\t\twakeup-source;
@@ -397,7 +514,7 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\tranges;
 
 \t\t/delete-property/ stdout-path;
-\t\tbootargs = "rdinit=/init console=tty0 loglevel=7 ignore_loglevel fw_devlink=permissive clk_ignore_unused pd_ignore_unused cpuidle.off=1 fbcon=nodefer,font:TER16x32 msm.separate_gpu_kms=1 panic=20 bootconfig";
+\t\tbootargs = "rdinit=/init console=tty0 loglevel=7 ignore_loglevel fw_devlink=permissive clk_ignore_unused pd_ignore_unused cpuidle.off=1 fbcon=nodefer,font:TER16x32 msm.separate_gpu_kms=1 systemd.gpt_auto=0 panic=20 bootconfig";
 
 \t\tfdt-handoff {
 \t\t\tstock-compatible = "qcom,avr", "motorola,avr",
@@ -1408,7 +1525,7 @@ CONFIG_PINCTRL_ALOR=y"""
 
 replace_once(CFG, OLD_CFG, NEW_CFG, "alor.config enable TCSRCC + GPUCC/GXCLKCTL")
 
-# 7. SimpleDRM + reboot-mode + OVERLAY_FS (for initramfs stock-firmware tail)
+# 7. SimpleDRM + reboot-mode + OVERLAY_FS + built-in SPI GENI & Goodix Berlin SPI touch
 OLD_DEV_CFG = """CONFIG_FRAMEBUFFER_CONSOLE=y
 CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY=y"""
 
@@ -1422,8 +1539,10 @@ CONFIG_FONT_TER16x32=y
 CONFIG_NVMEM_REBOOT_MODE=y
 CONFIG_OVERLAY_FS=y
 CONFIG_EROFS_FS_ZIP_DEFLATE=y
-CONFIG_EROFS_FS_ZIP_ZSTD=y"""
+CONFIG_EROFS_FS_ZIP_ZSTD=y
+CONFIG_SPI_QCOM_GENI=y
+CONFIG_TOUCHSCREEN_GOODIX_BERLIN_SPI=y"""
 
-replace_once(DEV_CFG, OLD_DEV_CFG, NEW_DEV_CFG, "devices/avr/kernel.config Stage 4 SimpleDRM + reboot-mode + OVERLAY_FS + EROFS zip")
+replace_once(DEV_CFG, OLD_DEV_CFG, NEW_DEV_CFG, "devices/avr/kernel.config Stage 5 SimpleDRM + OVERLAY_FS + SPI/Goodix built-in")
 
-print("[fix_avr] all Stage 1+2+3+4 fixes applied successfully")
+print("[fix_avr] all Stage 1+2+3+4+5 fixes applied successfully")

@@ -4,6 +4,8 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    paths-ignore:
+      - '.github/workflows/repack-tail.yml'
 
 jobs:
   build:
@@ -14,6 +16,14 @@ jobs:
         uses: actions/checkout@v4
         with:
           lfs: false
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: avr-ccache-v1-${{ github.sha }}
+          restore-keys: |
+            avr-ccache-v1-
 
       - name: Get linux-perpetua
         run: |
@@ -28,7 +38,11 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential flex bison bc libssl-dev libelf-dev pahole zstd clang lld llvm erofs-utils
+          sudo apt-get install -y build-essential flex bison bc libssl-dev libelf-dev pahole zstd clang lld llvm erofs-utils ccache
+          ccache -M 4G
+          ccache --set-config=compression=true
+          ccache --set-config=sloppiness=file_macro,time_macros,include_file_mtime,include_file_ctime
+          ccache -z
 
       - name: Configure avr
         run: |
@@ -38,7 +52,8 @@ jobs:
       - name: Build
         run: |
           cd k
-          make ARCH=arm64 LLVM=1 O=../build-avr -j$(nproc) Image modules
+          make ARCH=arm64 LLVM=1 CC="ccache clang" KBUILD_BUILD_TIMESTAMP="Thu Jan 1 00:00:00 UTC 1970" O=../build-avr -j$(nproc) Image modules
+          ccache -s
 
       - name: Pack
         run: |
@@ -64,12 +79,19 @@ jobs:
           cat > "tail-stage/$REL/stock-firmware.conf" << 'EOF'
           release=avr-stock
           mounts="vendor=super/vendor$slot vendor_a=super/vendor_a modem=modem$slot modem_a=modem_a"
-          firmware="qcom=vendor/firmware:modem/image:vendor_a/firmware:modem_a/image"
+          firmware="qcom=modem/image:modem_a/image:vendor/firmware:vendor_a/firmware"
           required=""
           EOF
           cat > "tail-stage/$REL/libexec/avr-diag.sh" << 'EOF'
           #!/bin/sh
-          sleep 25
+          sleep 15
+          {
+            echo "=== INPUT DEVICES ==="
+            cat /proc/bus/input/devices 2>&1
+            echo "=== TOUCH / SPI / PMIC / RPMH DMESG ==="
+            dmesg | grep -iE 'goodix|geni|spi|pm8550|pmk8|gpio-keys|rpmh-reg|l4b|l14b' | tail -n 60
+          } > /run/avr-stage5.log 2>&1
+          sleep 10
           pgrep -x deniald >/dev/null 2>&1 && exit 0
           pkill -TERM boot-animation 2>/dev/null || true
           systemctl stop getty@tty1.service 2>/dev/null || true
@@ -79,24 +101,18 @@ jobs:
           done
           {
             printf '\033[2J\033[H'
-            echo "=== 1. DBUS-BROKER & SOCKET ==="
-            journalctl -u dbus-broker.service -n 22 --no-pager -o cat 2>&1
-            echo "--- dbus.socket ---"
-            journalctl -u dbus.socket -n 8 --no-pager -o cat 2>&1
-            echo "=== 2. ROOTFS & DIRS ==="
-            mount | grep -E ' on / | on /run | on /tmp '
-            ls -ld / /run /tmp /var /run/dbus /etc/machine-id 2>&1
-            echo "=== 3. ADRENO 829 LIVE OPEN TEST ==="
-            (exec 3<>/dev/dri/renderD128) 2>&1 && echo "OPEN renderD128 OK" || echo "OPEN renderD128 FAIL"
-            sleep 1
-            dmesg | grep -iE 'msm|adreno|gmu|zap|gen809|firmware|smmu|gpu' | tail -n 24 | cut -c1-88
+            echo "=== DENIALD FALLBACK DIAG ==="
+            journalctl -u denial.service -n 20 --no-pager -o cat 2>&1
+            cat /run/avr-stage5.log | tail -n 30 | cut -c1-88
           } > /dev/tty1 2>&1
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
           mkdir -p "tail-stage/$REL/systemd/system/multi-user.target.wants"
+          ln -s /dev/null "tail-stage/$REL/systemd/system/boot.automount"
+          ln -s /dev/null "tail-stage/$REL/systemd/system/boot.mount"
           cat > "tail-stage/$REL/systemd/system/avr-diag.service" << 'EOF'
           [Unit]
-          Description=AVR Stage 4 GPU/Denial on-screen diagnostic
+          Description=AVR Stage 5 diagnostic snapshot and fallback
           After=systemd-user-sessions.service denial.service
 
           [Service]
