@@ -31,340 +31,81 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: Repack tail.erofs (Stage 5 GT9916K THP uinput multitouch service)
+      - name: Repack tail.erofs (Live 38x17 THP heatmap + diffdata/freq probe)
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
           REL=$(ls tail-stage | head -n 1)
           echo "Release dir: $REL"
 
-          # 1. Install GT9916K THP 17x38 multitouch solver daemon
-          cat > "tail-stage/$REL/libexec/avr-thp-touch.py" << 'EOF'
-          #!/usr/bin/env python3
-          import fcntl
-          import math
-          import os
-          import struct
-          import sys
-          import time
-
-          REG_PATH = "/sys/bus/spi/devices/spi4.0/registers"
-          UINPUT_PATH = "/dev/uinput"
-
-          UI_SET_EVBIT = 0x40045564
-          UI_SET_KEYBIT = 0x40045565
-          UI_SET_ABSBIT = 0x40045567
-          UI_SET_PROPBIT = 0x4004556E
-          UI_ABS_SETUP = 0x401C5504
-          UI_DEV_SETUP = 0x405C5503
-          UI_DEV_CREATE = 0x5501
-          UI_DEV_DESTROY = 0x5502
-
-          EV_SYN = 0
-          EV_KEY = 1
-          EV_ABS = 3
-          SYN_REPORT = 0
-          BTN_TOUCH = 0x14A
-          INPUT_PROP_DIRECT = 1
-
-          ABS_X = 0
-          ABS_Y = 1
-          ABS_MT_SLOT = 47
-          ABS_MT_TOUCH_MAJOR = 48
-          ABS_MT_POSITION_X = 53
-          ABS_MT_POSITION_Y = 54
-          ABS_MT_TRACKING_ID = 57
-
-          MAX_X = 1439
-          MAX_Y = 3167
-          MAX_SLOTS = 5
-          TH_DOWN = 100.0
-          TH_HOLD = 60.0
-          TH_CELL = 45.0
-
-
-          def open_uinput():
-              fd = os.open(UINPUT_PATH, os.O_WRONLY | os.O_NONBLOCK)
-              fcntl.ioctl(fd, UI_SET_EVBIT, EV_SYN)
-              fcntl.ioctl(fd, UI_SET_EVBIT, EV_KEY)
-              fcntl.ioctl(fd, UI_SET_EVBIT, EV_ABS)
-              fcntl.ioctl(fd, UI_SET_KEYBIT, BTN_TOUCH)
-              fcntl.ioctl(fd, UI_SET_PROPBIT, INPUT_PROP_DIRECT)
-
-              abs_defs = [
-                  (ABS_X, 0, MAX_X, 20),
-                  (ABS_Y, 0, MAX_Y, 20),
-                  (ABS_MT_SLOT, 0, MAX_SLOTS - 1, 0),
-                  (ABS_MT_TRACKING_ID, 0, 65535, 0),
-                  (ABS_MT_POSITION_X, 0, MAX_X, 20),
-                  (ABS_MT_POSITION_Y, 0, MAX_Y, 20),
-                  (ABS_MT_TOUCH_MAJOR, 0, 255, 0),
-              ]
-              for code, mn, mx, res in abs_defs:
-                  fcntl.ioctl(fd, UI_SET_ABSBIT, code)
-                  setup = struct.pack("<Hxxiiiiii", code, 0, mn, mx, 0, 0, res)
-                  fcntl.ioctl(fd, UI_ABS_SETUP, setup)
-
-              dev = struct.pack(
-                  "<HHHH80sI",
-                  0x19,
-                  0x27C6,
-                  0x9916,
-                  1,
-                  b"Goodix GT9916K THP Touch",
-                  0,
-              )
-              fcntl.ioctl(fd, UI_DEV_SETUP, dev)
-              fcntl.ioctl(fd, UI_DEV_CREATE)
-              return fd
-
-
-          def emit_events(fd, evs):
-              if not evs:
-                  return
-              ns = time.time_ns()
-              sec = ns // 1_000_000_000
-              usec = (ns % 1_000_000_000) // 1000
-              buf = b"".join(struct.pack("<qqHHi", sec, usec, t, c, v) for t, c, v in evs)
-              os.write(fd, buf)
-
-
-          def parse_ic_info(reg_fd):
-              raw_len = struct.unpack("<H", os.pread(reg_fd, 2, 0x10070))[0]
-              ic = os.pread(reg_fd, min(raw_len, 512), 0x10070)
-              drv, sen = ic[28], ic[29]
-              off = 32
-              for _ in range(5):
-                  off += 1 + ic[off] * 2
-              vals = struct.unpack_from("<IHIHIHIHIHHHBBHHHHIHH", ic, off)
-              frm_addr, frm_hlen, fw_attr, fw_log = vals[8], vals[9], vals[10], vals[11]
-              mut_off = frm_hlen + fw_attr + fw_log
-              return drv, sen, frm_addr, mut_off
-
-
-          def find_touches(diff, drv, sen, th_peak):
-              visited = bytearray(drv * sen)
-              touches = []
-              for r in range(drv):
-                  base_r = r * sen
-                  for c in range(sen):
-                      idx = base_r + c
-                      if visited[idx] or diff[idx] < TH_CELL:
-                          continue
-                      stack = [(r, c)]
-                      visited[idx] = 1
-                      peak_v = -1.0
-                      pr, pc = r, c
-                      while stack:
-                          cr, cc = stack.pop()
-                          v = diff[cr * sen + cc]
-                          if v > peak_v:
-                              peak_v = v
-                              pr, pc = cr, cc
-                          for nr, nc in ((cr - 1, cc), (cr + 1, cc), (cr, cc - 1), (cr, cc + 1)):
-                              if 0 <= nr < drv and 0 <= nc < sen:
-                                  ni = nr * sen + nc
-                                  if not visited[ni] and diff[ni] >= TH_CELL:
-                                      visited[ni] = 1
-                                      stack.append((nr, nc))
-                      if peak_v < th_peak:
-                          continue
-                      wsum = 0.0
-                      rsum = 0.0
-                      csum = 0.0
-                      for nr in range(max(0, pr - 1), min(drv, pr + 2)):
-                          for nc in range(max(0, pc - 1), min(sen, pc + 2)):
-                              w = diff[nr * sen + nc] - 20.0
-                              if w > 0.0:
-                                  wsum += w
-                                  rsum += nr * w
-                                  csum += nc * w
-                      if wsum <= 0.0:
-                          continue
-                      cx = rsum / wsum
-                      cy = csum / wsum
-                      px = max(0, min(MAX_X, int(round(cx * MAX_X / (drv - 1)))))
-                      py = max(0, min(MAX_Y, int(round(cy * MAX_Y / (sen - 1)))))
-                      maj = max(10, min(255, int(peak_v / 4.0)))
-                      touches.append((px, py, maj, peak_v))
-              touches.sort(key=lambda t: t[3], reverse=True)
-              return touches[:MAX_SLOTS]
-
-
-          def main():
-              for _ in range(50):
-                  if os.path.exists(REG_PATH) and os.path.exists(UINPUT_PATH):
-                      break
-                  time.sleep(0.1)
-
-              reg_fd = os.open(REG_PATH, os.O_RDONLY)
-              drv, sen, frm_addr, mut_off = parse_ic_info(reg_fd)
-              n = drv * sen
-              mut_addr = frm_addr + mut_off
-              nbytes = n * 2
-              fmt = f"<{n}h"
-
-              u_fd = open_uinput()
-
-              # Initial baseline (8 frames average)
-              acc = [0.0] * n
-              for _ in range(8):
-                  vals = struct.unpack(fmt, os.pread(reg_fd, nbytes, mut_addr))
-                  for i in range(n):
-                      acc[i] += vals[i]
-                  time.sleep(0.015)
-              base = [v / 8.0 for v in acc]
-
-              slots = [None] * MAX_SLOTS  # (tid, x, y, maj)
-              next_tid = 1
-              last_fc = -1
-              was_down = False
-
-              while True:
-                  try:
-                      hdr = os.pread(reg_fd, 6, frm_addr)
-                      fc = struct.unpack_from("<H", hdr, 4)[0]
-                      if fc == last_fc:
-                          time.sleep(0.004)
-                          continue
-                      last_fc = fc
-                      cur = struct.unpack(fmt, os.pread(reg_fd, nbytes, mut_addr))
-                  except OSError:
-                      time.sleep(0.02)
-                      continue
-
-                  diff = [base[i] - cur[i] for i in range(n)]
-                  max_d = max(diff)
-                  min_d = min(diff)
-
-                  # Recover quickly if a finger was resting on screen during calibration
-                  if min_d < -150.0:
-                      for i in range(n):
-                          if cur[i] > base[i] + 100.0:
-                              base[i] = float(cur[i])
-
-                  active_count = sum(1 for s in slots if s is not None)
-                  th = TH_HOLD if active_count > 0 else TH_DOWN
-                  pts = find_touches(diff, drv, sen, th) if max_d >= th else []
-
-                  if not pts and max_d < 45.0:
-                      # Slow baseline tracking on idle screen
-                      for i in range(n):
-                          base[i] = base[i] * 0.98 + cur[i] * 0.02
-
-                  # Match points to existing slots
-                  new_slots = [None] * MAX_SLOTS
-                  used_pts = set()
-                  for si, st in enumerate(slots):
-                      if st is None:
-                          continue
-                      tid, ox, oy, _ = st
-                      best_j = -1
-                      best_dist = 300.0
-                      for j, (px, py, maj, _) in enumerate(pts):
-                          if j in used_pts:
-                              continue
-                          d = math.hypot(px - ox, py - oy)
-                          if d < best_dist:
-                              best_dist = d
-                              best_j = j
-                      if best_j >= 0:
-                          used_pts.add(best_j)
-                          px, py, maj, _ = pts[best_j]
-                          if best_dist < 30.0:
-                              px = int(round(0.65 * px + 0.35 * ox))
-                              py = int(round(0.65 * py + 0.35 * oy))
-                          new_slots[si] = (tid, px, py, maj)
-
-                  for j, (px, py, maj, _) in enumerate(pts):
-                      if j in used_pts:
-                          continue
-                      for si in range(MAX_SLOTS):
-                          if new_slots[si] is None:
-                              tid = next_tid
-                              next_tid = (next_tid % 65000) + 1
-                              new_slots[si] = (tid, px, py, maj)
-                              break
-
-                  evs = []
-                  first_active = None
-                  for si in range(MAX_SLOTS):
-                      old = slots[si]
-                      new = new_slots[si]
-                      if old is None and new is None:
-                          continue
-                      evs.append((EV_ABS, ABS_MT_SLOT, si))
-                      if new is None:
-                          evs.append((EV_ABS, ABS_MT_TRACKING_ID, -1))
-                      else:
-                          tid, px, py, maj = new
-                          if old is None:
-                              evs.append((EV_ABS, ABS_MT_TRACKING_ID, tid))
-                          evs.append((EV_ABS, ABS_MT_POSITION_X, px))
-                          evs.append((EV_ABS, ABS_MT_POSITION_Y, py))
-                          evs.append((EV_ABS, ABS_MT_TOUCH_MAJOR, maj))
-                          if first_active is None:
-                              first_active = (px, py)
-
-                  is_down = first_active is not None
-                  if is_down and not was_down:
-                      evs.append((EV_KEY, BTN_TOUCH, 1))
-                  elif not is_down and was_down:
-                      evs.append((EV_KEY, BTN_TOUCH, 0))
-                  if first_active is not None:
-                      evs.append((EV_ABS, ABS_X, first_active[0]))
-                      evs.append((EV_ABS, ABS_Y, first_active[1]))
-
-                  if evs:
-                      evs.append((EV_SYN, SYN_REPORT, 0))
-                      emit_events(u_fd, evs)
-
-                  slots = new_slots
-                  was_down = is_down
-                  time.sleep(0.006)
-
-
-          if __name__ == "__main__":
-              main()
-          EOF
-          chmod 755 "tail-stage/$REL/libexec/avr-thp-touch.py"
-
-          # 2. Install systemd service starting BEFORE denial.service
-          mkdir -p "tail-stage/$REL/systemd/system/multi-user.target.wants"
-          cat > "tail-stage/$REL/systemd/system/avr-thp-touch.service" << 'EOF'
-          [Unit]
-          Description=Goodix GT9916K THP Multitouch uinput Driver
-          After=systemd-udevd.service
-          Before=denial.service
-
-          [Service]
-          Type=simple
-          ExecStart=/bin/sh -c 'exec /usr/bin/python3 -u /usr/lib/modules/$(uname -r)/libexec/avr-thp-touch.py'
-          Restart=always
-          RestartSec=1
-
-          [Install]
-          WantedBy=multi-user.target
-          EOF
-          ln -sf ../avr-thp-touch.service "tail-stage/$REL/systemd/system/multi-user.target.wants/avr-thp-touch.service"
-
-          # 3. Restore silent fallback-only avr-diag.sh so Denial OS GUI stays on screen!
           cat > "tail-stage/$REL/libexec/avr-diag.sh" << 'EOF'
           #!/bin/sh
-          sleep 25
-          pgrep -x deniald >/dev/null 2>&1 && exit 0
-          pkill -TERM boot-animation 2>/dev/null || true
-          systemctl stop getty@tty1.service 2>/dev/null || true
+          sleep 14
+          systemctl stop denial.service getty@tty1.service 2>/dev/null || true
+          pkill -TERM deniald boot-animation 2>/dev/null || true
           sleep 2
           for v in /sys/class/vtconsole/vtcon*; do
             echo 1 > "$v/bind" 2>/dev/null || true
           done
-          {
-            printf '\033[2J\033[H'
-            echo "=== DENIALD FALLBACK DIAG ==="
-            journalctl -u avr-thp-touch.service -n 15 --no-pager -o cat 2>&1
-            journalctl -u denial.service -n 20 --no-pager -o cat 2>&1
-          } > /dev/tty1 2>&1
+          python3 -u - << 'PYEOF' > /dev/tty1 2>&1
+          import os, struct, time
+
+          fd = os.open("/sys/bus/spi/devices/spi4.0/registers", os.O_RDONLY)
+          raw_len = struct.unpack("<H", os.pread(fd, 2, 0x10070))[0]
+          ic = os.pread(fd, min(raw_len, 512), 0x10070)
+          drv, sen = ic[28], ic[29]
+          off = 32
+          for _ in range(5):
+              off += 1 + ic[off] * 2
+          # Unpack ic_info_misc including raw/diff/ref addrs (26 fields)
+          vals = struct.unpack_from("<IHIHIHIHIHHHBBHHHHIHHHHIII", ic, off)
+          frm_addr, frm_hlen, fw_attr, fw_log = vals[8], vals[9], vals[10], vals[11]
+          mut_raw_addr, mut_diff_addr, mut_ref_addr = vals[23], vals[24], vals[25]
+          mut_off = frm_hlen + fw_attr + fw_log
+          n = drv * sen
+          fmt = f"<{n}h"
+
+          # Capture idle baseline (do not touch for 1s)
+          time.sleep(0.5)
+          acc = [0.0] * n
+          for _ in range(6):
+              v = struct.unpack(fmt, os.pread(fd, n * 2, frm_addr + mut_off))
+              for i in range(n):
+                  acc[i] += v[i]
+              time.sleep(0.02)
+          base = [x / 6.0 for x in acc]
+
+          def sym(d):
+              if d >= 250: return "#"
+              if d >= 100: return "+"
+              if d <= -250: return "@"
+              if d <= -100: return "-"
+              return "."
+
+          while True:
+              hdr = os.pread(fd, frm_hlen + fw_attr, frm_addr)
+              cur = struct.unpack(fmt, os.pread(fd, n * 2, frm_addr + mut_off))
+              darr = [int(cur[i] - base[i]) for i in range(n)]
+              dd_str = "none"
+              if mut_diff_addr:
+                  dd = struct.unpack(fmt, os.pread(fd, n * 2, mut_diff_addr))
+                  dd_str = f"min={min(dd)} max={max(dd)}"
+              mn, mx = min(darr), max(darr)
+              imn = darr.index(mn)
+              imx = darr.index(mx)
+              out = ["\033[H"]
+              out.append(f"GT9916K LIVE HEATMAP (drv={drv} sen={sen})  diff_addr=0x{mut_diff_addr:x} ({dd_str})      ")
+              out.append(f"hdr={hdr[:16].hex()} attr={hdr[16:32].hex()}      ")
+              out.append(f"min={mn:5d}@(d={imn//sen:2d},s={imn%sen:2d})  max={mx:5d}@(d={imx//sen:2d},s={imx%sen:2d})   (@=<-250 -=<-100 +=>100 #=>250)  ")
+              out.append("   d: " + "".join(f"{d%10} " for d in range(drv)))
+              # Show 38 rows (s=0..37) x 17 cols (d=0..16)
+              for s in range(sen):
+                  row = " ".join(sym(darr[d * sen + s]) for d in range(drv))
+                  out.append(f"s={s:02d}: {row}")
+              out.append("TOUCH TOP-LEFT / CENTER / BOTTOM-RIGHT AND WATCH THE @ OR # MOVE!")
+              print("\n".join(out), flush=True)
+              time.sleep(0.15)
+          PYEOF
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
 
