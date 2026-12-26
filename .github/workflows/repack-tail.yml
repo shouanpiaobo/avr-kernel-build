@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (GT9916K THP v6: anti-bounce + pad-merge + 2x HiDPI)"
+      - name: "Repack tail.erofs (GT9916K THP v6: anti-bounce + pad-merge + 3x HiDPI)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -462,12 +462,12 @@ jobs:
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-thp-touch.py"
 
-          # 2. Denial OS 2x HiDPI mobile scaling (matches official nx809j/pudding Denial profile)
+          # 2. Denial OS 3x HiDPI mobile scaling for 1440x3168 (~520 ppi) SimpleDRM display
           mkdir -p "tail-stage/$REL/denial"
           cat > "tail-stage/$REL/denial/outputs.conf" << 'EOF'
-          # Lenovo Legion Y70 (2026) 1440x3168 (~520 ppi) SimpleDRM 2x HiDPI (720x1584 logical)
+          # Lenovo Legion Y70 (2026) 1440x3168 (~520 ppi) SimpleDRM 3x HiDPI (480x1056 logical)
           Unknown-1=0,0
-          scale=Unknown-1,2
+          scale=Unknown-1,3
           primary=Unknown-1
           EOF
 
