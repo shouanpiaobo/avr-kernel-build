@@ -79,18 +79,19 @@ jobs:
           done
           {
             printf '\033[2J\033[H'
-            echo "=== 1. DRI & RELEASE ==="
-            uname -r
-            ls -la /dev/dri 2>&1
-            echo "=== 2. DMESG GPU/FW ==="
-            dmesg | grep -iE 'msm|adreno|gmu|gpucc|gxclk|smmu|llcc|rpmhpd|gen809|zap|drm|opp' | tail -n 26 | cut -c1-88
-            echo "=== 3. FAILED UNITS & DBUS/LOGIND ==="
-            systemctl --failed --no-pager --no-legend 2>&1 | head -n 8
-            journalctl -u dbus-broker.service -u systemd-logind.service -n 10 --no-pager -o cat 2>&1
-            echo "=== 4. DENIAL SERVICE ==="
-            journalctl -u denial.service -n 14 --no-pager -o cat 2>&1
+            echo "=== 1. DBUS-BROKER & SOCKET ==="
+            journalctl -u dbus-broker.service -n 22 --no-pager -o cat 2>&1
+            echo "--- dbus.socket ---"
+            journalctl -u dbus.socket -n 8 --no-pager -o cat 2>&1
+            echo "=== 2. ROOTFS & DIRS ==="
+            mount | grep -E ' on / | on /run | on /tmp '
+            ls -ld / /run /tmp /var /run/dbus /etc/machine-id 2>&1
+            echo "=== 3. ADRENO 829 LIVE OPEN TEST ==="
+            (exec 3<>/dev/dri/renderD128) 2>&1 && echo "OPEN renderD128 OK" || echo "OPEN renderD128 FAIL"
+            sleep 1
+            dmesg | grep -iE 'msm|adreno|gmu|zap|gen809|firmware|smmu|gpu' | tail -n 24 | cut -c1-88
           } > /dev/tty1 2>&1
-          EOF
+             EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
           mkdir -p "tail-stage/$REL/systemd/system/multi-user.target.wants"
           cat > "tail-stage/$REL/systemd/system/avr-diag.service" << 'EOF'
