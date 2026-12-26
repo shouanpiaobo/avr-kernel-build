@@ -31,6 +31,7 @@ IDS_H = ROOT / "include/dt-bindings/arm/qcom,ids.h"
 SOCINFO_C = ROOT / "drivers/soc/qcom/socinfo.c"
 RPMHPD_C = ROOT / "drivers/pmdomain/qcom/rpmhpd.c"
 PINCTRL_C = ROOT / "drivers/pinctrl/qcom/pinctrl-alor.c"
+GOODIX_C = ROOT / "drivers/input/touchscreen/goodix_berlin_core.c"
 CFG = ROOT / "arch/arm64/configs/alor.config"
 DEV_CFG = ROOT / "devices/avr/kernel.config"
 
@@ -342,9 +343,9 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\tpinctrl-names = "default";
 \t\tpinctrl-0 = <&ts_int_active>, <&ts_rst_active>;
 
-\t\t/* Goodix GT9916 reports in 1/16 pixel (1440*16 x 3168*16) */
-\t\ttouchscreen-size-x = <23040>;
-\t\ttouchscreen-size-y = <50688>;
+\t\t/* Native 1440x3168 pixel coordinates for kernel GT9916K THP driver */
+\t\ttouchscreen-size-x = <1440>;
+\t\ttouchscreen-size-y = <3168>;
 \t};
 };
 
@@ -1527,6 +1528,632 @@ replace_once(
     "\tMSM_GPIO_PIN_FUNCTION(egpio),",
     "pinctrl-alor.c mark egpio as MSM_GPIO_PIN_FUNCTION",
 )
+
+# 5aa. Add hardware-IRQ-synced GT9916K 17x38 Mutual + Self-Cap THP solver to goodix_berlin_core.c
+replace_once(
+    GOODIX_C,
+    "#include <linux/unaligned.h>",
+    """#include <linux/ktime.h>
+#include <linux/math.h>
+#include <linux/math64.h>
+#include <linux/unaligned.h>""",
+    "goodix_berlin_core.c add ktime/math headers for THP",
+)
+
+OLD_GOODIX_STRUCT = """\t/* Runtime parameters extracted from IC_INFO buffer  */
+\tu32 touch_data_addr;
+\tu32 cmd_addr;"""
+
+NEW_GOODIX_STRUCT = """\t/* Runtime parameters extracted from IC_INFO buffer  */
+\tu32 touch_data_addr;
+\tu32 cmd_addr;
+\tu32 frame_data_addr;
+\tu8 drv_num;
+\tu8 sen_num;
+
+\t/* Pure-THP hardware-IRQ-synced 17x38 mutual + self-cap solver (GT9916K) */
+\tbool thp_mode;
+\tbool thp_calibrated;
+\tu8 thp_cal_skip;
+\tu8 thp_cal_count;
+\tu16 thp_last_fc;
+\tu8 *thp_raw_buf;
+\ts16 *thp_diff;
+\ts32 *thp_base_mut;
+\ts32 *thp_base_tx;
+\ts32 *thp_base_rx;
+\ts16 *thp_cal_mut;
+\ts16 *thp_cal_tx;
+\ts16 *thp_cal_rx;
+\tstruct {
+\t\tint v, r, c;
+\t} thp_peaks[32];
+\tstruct {
+\t\tbool active;
+\t\tint x, y, maj;
+\t\tint down_x, down_y;
+\t\tbool dragging;
+\t\tu8 miss;
+\t} thp_slots[5];
+\tstruct {
+\t\tint x, y;
+\t} thp_cands[5];
+\tint thp_cand_cnt;
+\tstruct {
+\t\tktime_t ts;
+\t\tint x, y;
+\t} thp_recent_ups[5];
+\tint thp_up_cnt;"""
+
+replace_once(GOODIX_C, OLD_GOODIX_STRUCT, NEW_GOODIX_STRUCT, "goodix_berlin_core.c add THP state to struct goodix_berlin_core")
+
+OLD_GOODIX_PARSE = """\t/* IC_INFO Parameters, variable width structure */
+\toffset += 4 * sizeof(u8); /* drv_num, sen_num, button_num, force_num */
+\tif (offset >= length)
+\t\tgoto invalid_offset;"""
+
+NEW_GOODIX_PARSE = """\t/* IC_INFO Parameters, variable width structure */
+\tif (offset + 4 >= length)
+\t\tgoto invalid_offset;
+\tcd->drv_num = data[offset];
+\tcd->sen_num = data[offset + 1];
+\toffset += 4 * sizeof(u8); /* drv_num, sen_num, button_num, force_num */"""
+
+replace_once(GOODIX_C, OLD_GOODIX_PARSE, NEW_GOODIX_PARSE, "goodix_berlin_core.c capture drv_num and sen_num")
+
+OLD_GOODIX_MISC = """\tcd->touch_data_addr = le32_to_cpu(misc->touch_data_addr);
+\tcd->cmd_addr = le32_to_cpu(misc->cmd_addr);"""
+
+NEW_GOODIX_MISC = """\tcd->touch_data_addr = le32_to_cpu(misc->touch_data_addr);
+\tcd->cmd_addr = le32_to_cpu(misc->cmd_addr);
+\tcd->frame_data_addr = le32_to_cpu(misc->frame_data_addr);"""
+
+replace_once(GOODIX_C, OLD_GOODIX_MISC, NEW_GOODIX_MISC, "goodix_berlin_core.c capture frame_data_addr")
+
+OLD_GOODIX_IRQ = """static irqreturn_t goodix_berlin_irq(int irq, void *data)
+{
+\tstruct goodix_berlin_core *cd = data;
+\tint error;"""
+
+NEW_GOODIX_IRQ = """#define GOODIX_THP_DRV\t\t17
+#define GOODIX_THP_SEN\t\t38
+#define GOODIX_THP_MUT_N\t(GOODIX_THP_DRV * GOODIX_THP_SEN)
+#define GOODIX_THP_MUT_W0\t10
+#define GOODIX_THP_TX_W0\t659
+#define GOODIX_THP_RX_W0\t676
+#define GOODIX_THP_READ_WORDS\t(GOODIX_THP_RX_W0 + GOODIX_THP_SEN)
+#define GOODIX_THP_READ_BYTES\t(GOODIX_THP_READ_WORDS * 2)
+#define GOODIX_THP_FRAME_LEN\t1872
+#define GOODIX_THP_CAL_SKIP\t16
+#define GOODIX_THP_CAL_FRAMES\t11
+#define GOODIX_THP_MAX_SLOTS\t5
+#define GOODIX_THP_WEIGHT_FLOOR\t16
+#define GOODIX_THP_TAP_LOCK_SQ\t(26 * 26)
+#define GOODIX_THP_MISS_REL\t2
+#define GOODIX_THP_REBOUND_NS\t(60LL * NSEC_PER_MSEC)
+#define GOODIX_THP_REBOUND_SQ\t(160 * 160)
+
+static void goodix_thp_sort_s16(s16 *arr, int n)
+{
+\tint i, j;
+
+\tfor (i = 1; i < n; i++) {
+\t\ts16 key = arr[i];
+
+\t\tfor (j = i - 1; j >= 0 && arr[j] > key; j--)
+\t\t\tarr[j + 1] = arr[j];
+\t\tarr[j + 1] = key;
+\t}
+}
+
+static void goodix_thp_reset_state(struct goodix_berlin_core *cd)
+{
+\tmemset(cd->thp_slots, 0, sizeof(cd->thp_slots));
+\tcd->thp_cand_cnt = 0;
+\tcd->thp_up_cnt = 0;
+}
+
+static int goodix_berlin_thp_init(struct goodix_berlin_core *cd)
+{
+\tif (cd->drv_num != GOODIX_THP_DRV || cd->sen_num != GOODIX_THP_SEN ||
+\t    cd->frame_data_addr < 0x10000 ||
+\t    memcmp(cd->fw_version.patch_pid, "9916K", 5))
+\t\treturn 0;
+
+\tcd->thp_raw_buf = devm_kzalloc(cd->dev, GOODIX_THP_READ_BYTES, GFP_KERNEL);
+\tcd->thp_diff = devm_kcalloc(cd->dev, GOODIX_THP_MUT_N, sizeof(s16), GFP_KERNEL);
+\tcd->thp_base_mut = devm_kcalloc(cd->dev, GOODIX_THP_MUT_N, sizeof(s32), GFP_KERNEL);
+\tcd->thp_base_tx = devm_kcalloc(cd->dev, GOODIX_THP_DRV, sizeof(s32), GFP_KERNEL);
+\tcd->thp_base_rx = devm_kcalloc(cd->dev, GOODIX_THP_SEN, sizeof(s32), GFP_KERNEL);
+\tcd->thp_cal_mut = devm_kcalloc(cd->dev, GOODIX_THP_CAL_FRAMES * GOODIX_THP_MUT_N,
+\t\t\t\t       sizeof(s16), GFP_KERNEL);
+\tcd->thp_cal_tx = devm_kcalloc(cd->dev, GOODIX_THP_CAL_FRAMES * GOODIX_THP_DRV,
+\t\t\t\t      sizeof(s16), GFP_KERNEL);
+\tcd->thp_cal_rx = devm_kcalloc(cd->dev, GOODIX_THP_CAL_FRAMES * GOODIX_THP_SEN,
+\t\t\t\t      sizeof(s16), GFP_KERNEL);
+\tif (!cd->thp_raw_buf || !cd->thp_diff || !cd->thp_base_mut ||
+\t    !cd->thp_base_tx || !cd->thp_base_rx || !cd->thp_cal_mut ||
+\t    !cd->thp_cal_tx || !cd->thp_cal_rx)
+\t\treturn -ENOMEM;
+
+\tcd->thp_mode = true;
+\tcd->thp_calibrated = false;
+\tcd->thp_cal_skip = 0;
+\tcd->thp_cal_count = 0;
+\tcd->thp_last_fc = 0xffff;
+\tgoodix_thp_reset_state(cd);
+\tdev_info(cd->dev, "GT9916K pure-THP IRQ mode enabled (frame=0x%x, %ux%u)\\n",
+\t\t cd->frame_data_addr, cd->drv_num, cd->sen_num);
+\treturn 0;
+}
+
+static void goodix_berlin_thp_irq(struct goodix_berlin_core *cd)
+{
+\tstruct {
+\t\tint px, py, maj, peak_v, pr, pc;
+\t} pts[GOODIX_THP_MAX_SLOTS];
+\tstruct {
+\t\tint x, y;
+\t} next_cands[GOODIX_THP_MAX_SLOTS];
+\tint tx_rise[GOODIX_THP_DRV];
+\tint rx_rise[GOODIX_THP_SEN];
+\tbool used_pts[GOODIX_THP_MAX_SLOTS] = {};
+\tu8 *buf = cd->thp_raw_buf;
+\tu16 fc, flen;
+\tint i, r, c, nr, nc, k, si, j;
+\tint max_d = -32768, min_d = 32767, max_tx = -32768, max_rx = -32768;
+\tint active_cnt = 0, peak_cnt = 0, pt_cnt = 0, next_cand_cnt = 0;
+\tint th_scan, max_x, max_y;
+\tktime_t now;
+\tint error;
+
+\terror = regmap_raw_read(cd->regmap, cd->frame_data_addr, buf,
+\t\t\t\tGOODIX_THP_READ_BYTES);
+\tif (error)
+\t\treturn;
+
+\tfc = get_unaligned_le16(&buf[4]);
+\tflen = get_unaligned_le16(&buf[6]);
+\tif (flen != GOODIX_THP_FRAME_LEN || fc == cd->thp_last_fc)
+\t\treturn;
+\tcd->thp_last_fc = fc;
+
+\t/* Robust startup baseline calibration (skip 16 settling frames, sample 11) */
+\tif (!cd->thp_calibrated) {
+\t\tif (cd->thp_cal_skip < GOODIX_THP_CAL_SKIP) {
+\t\t\tcd->thp_cal_skip++;
+\t\t\treturn;
+\t\t}
+\t\tk = cd->thp_cal_count;
+\t\tfor (i = 0; i < GOODIX_THP_MUT_N; i++)
+\t\t\tcd->thp_cal_mut[i * GOODIX_THP_CAL_FRAMES + k] =
+\t\t\t\t(s16)get_unaligned_le16(&buf[(GOODIX_THP_MUT_W0 + i) * 2]);
+\t\tfor (i = 0; i < GOODIX_THP_DRV; i++)
+\t\t\tcd->thp_cal_tx[i * GOODIX_THP_CAL_FRAMES + k] =
+\t\t\t\t(s16)get_unaligned_le16(&buf[(GOODIX_THP_TX_W0 + i) * 2]);
+\t\tfor (i = 0; i < GOODIX_THP_SEN; i++)
+\t\t\tcd->thp_cal_rx[i * GOODIX_THP_CAL_FRAMES + k] =
+\t\t\t\t(s16)get_unaligned_le16(&buf[(GOODIX_THP_RX_W0 + i) * 2]);
+\t\tcd->thp_cal_count++;
+\t\tif (cd->thp_cal_count < GOODIX_THP_CAL_FRAMES)
+\t\t\treturn;
+
+\t\tfor (i = 0; i < GOODIX_THP_MUT_N; i++) {
+\t\t\ts16 *col = &cd->thp_cal_mut[i * GOODIX_THP_CAL_FRAMES];
+
+\t\t\tgoodix_thp_sort_s16(col, GOODIX_THP_CAL_FRAMES);
+\t\t\tcd->thp_base_mut[i] = (s32)col[7] << 8;
+\t\t}
+\t\tfor (i = 0; i < GOODIX_THP_DRV; i++) {
+\t\t\ts16 *col = &cd->thp_cal_tx[i * GOODIX_THP_CAL_FRAMES];
+
+\t\t\tgoodix_thp_sort_s16(col, GOODIX_THP_CAL_FRAMES);
+\t\t\tcd->thp_base_tx[i] = (s32)col[3] << 8;
+\t\t}
+\t\tfor (i = 0; i < GOODIX_THP_SEN; i++) {
+\t\t\ts16 *col = &cd->thp_cal_rx[i * GOODIX_THP_CAL_FRAMES];
+
+\t\t\tgoodix_thp_sort_s16(col, GOODIX_THP_CAL_FRAMES);
+\t\t\tcd->thp_base_rx[i] = (s32)col[3] << 8;
+\t\t}
+\t\tcd->thp_calibrated = true;
+\t\tdev_info(cd->dev, "GT9916K THP baseline calibrated\\n");
+\t\treturn;
+\t}
+
+\tfor (i = 0; i < GOODIX_THP_MUT_N; i++) {
+\t\ts16 cur = (s16)get_unaligned_le16(&buf[(GOODIX_THP_MUT_W0 + i) * 2]);
+\t\tint d = (cd->thp_base_mut[i] >> 8) - cur;
+
+\t\tcd->thp_diff[i] = (s16)clamp_t(int, d, -32768, 32767);
+\t\tif (d > max_d)
+\t\t\tmax_d = d;
+\t\tif (d < min_d)
+\t\t\tmin_d = d;
+\t}
+\tfor (i = 0; i < GOODIX_THP_DRV; i++) {
+\t\ts16 cur = (s16)get_unaligned_le16(&buf[(GOODIX_THP_TX_W0 + i) * 2]);
+\t\tint v = cur - (cd->thp_base_tx[i] >> 8);
+
+\t\ttx_rise[i] = v;
+\t\tif (v > max_tx)
+\t\t\tmax_tx = v;
+\t}
+\tfor (i = 0; i < GOODIX_THP_SEN; i++) {
+\t\ts16 cur = (s16)get_unaligned_le16(&buf[(GOODIX_THP_RX_W0 + i) * 2]);
+\t\tint v = cur - (cd->thp_base_rx[i] >> 8);
+
+\t\trx_rise[i] = v;
+\t\tif (v > max_rx)
+\t\t\tmax_rx = v;
+\t}
+
+\tfor (si = 0; si < GOODIX_THP_MAX_SLOTS; si++)
+\t\tif (cd->thp_slots[si].active)
+\t\t\tactive_cnt++;
+
+\tth_scan = active_cnt ? 35 : 65;
+\tmax_x = cd->props.max_x ? cd->props.max_x : 1439;
+\tmax_y = cd->props.max_y ? cd->props.max_y : 3167;
+
+\tif (max_d >= th_scan) {
+\t\tfor (r = 0; r < GOODIX_THP_DRV; r++) {
+\t\t\tint r0 = r ? r - 1 : 0;
+\t\t\tint r1 = (r == GOODIX_THP_DRV - 1) ? r : r + 1;
+
+\t\t\tfor (c = 0; c < GOODIX_THP_SEN; c++) {
+\t\t\t\tint v = cd->thp_diff[r * GOODIX_THP_SEN + c];
+\t\t\t\tint c0, c1;
+\t\t\t\tbool is_max = true;
+
+\t\t\t\tif (v < th_scan)
+\t\t\t\t\tcontinue;
+\t\t\t\tc0 = c ? c - 1 : 0;
+\t\t\t\tc1 = (c == GOODIX_THP_SEN - 1) ? c : c + 1;
+\t\t\t\tfor (nr = r0; nr <= r1 && is_max; nr++) {
+\t\t\t\t\tfor (nc = c0; nc <= c1; nc++) {
+\t\t\t\t\t\tint nv;
+
+\t\t\t\t\t\tif (nr == r && nc == c)
+\t\t\t\t\t\t\tcontinue;
+\t\t\t\t\t\tnv = cd->thp_diff[nr * GOODIX_THP_SEN + nc];
+\t\t\t\t\t\tif (nv > v || (nv == v && (nr < r || (nr == r && nc < c)))) {
+\t\t\t\t\t\t\tis_max = false;
+\t\t\t\t\t\t\tbreak;
+\t\t\t\t\t\t}
+\t\t\t\t\t}
+\t\t\t\t}
+\t\t\t\tif (!is_max)
+\t\t\t\t\tcontinue;
+\t\t\t\tif (peak_cnt < 32) {
+\t\t\t\t\tcd->thp_peaks[peak_cnt].v = v;
+\t\t\t\t\tcd->thp_peaks[peak_cnt].r = r;
+\t\t\t\t\tcd->thp_peaks[peak_cnt].c = c;
+\t\t\t\t\tpeak_cnt++;
+\t\t\t\t} else {
+\t\t\t\t\tint min_k = 0;
+
+\t\t\t\t\tfor (k = 1; k < 32; k++)
+\t\t\t\t\t\tif (cd->thp_peaks[k].v < cd->thp_peaks[min_k].v)
+\t\t\t\t\t\t\tmin_k = k;
+\t\t\t\t\tif (v > cd->thp_peaks[min_k].v) {
+\t\t\t\t\t\tcd->thp_peaks[min_k].v = v;
+\t\t\t\t\t\tcd->thp_peaks[min_k].r = r;
+\t\t\t\t\t\tcd->thp_peaks[min_k].c = c;
+\t\t\t\t\t}
+\t\t\t\t}
+\t\t\t}
+\t\t}
+
+\t\t/* Sort peaks descending */
+\t\tfor (i = 0; i < peak_cnt - 1; i++) {
+\t\t\tfor (j = i + 1; j < peak_cnt; j++) {
+\t\t\t\tif (cd->thp_peaks[j].v > cd->thp_peaks[i].v)
+\t\t\t\t\tswap(cd->thp_peaks[i], cd->thp_peaks[j]);
+\t\t\t}
+\t\t}
+
+\t\tfor (k = 0; k < peak_cnt && pt_cnt < GOODIX_THP_MAX_SLOTS; k++) {
+\t\t\tint v = cd->thp_peaks[k].v;
+\t\t\tint pr = cd->thp_peaks[k].r;
+\t\t\tint pc = cd->thp_peaks[k].c;
+\t\t\ts64 sum9 = 0, wsum = 0, rsum = 0, csum = 0;
+\t\t\tint px, py, tx_loc = -32768, rx_loc = -32768;
+\t\t\tbool merged = false, near_active = false, ok = false;
+
+\t\t\tfor (j = 0; j < pt_cnt; j++) {
+\t\t\t\tif (abs(pr - pts[j].pr) <= 2 && abs(pc - pts[j].pc) <= 2) {
+\t\t\t\t\tmerged = true;
+\t\t\t\t\tbreak;
+\t\t\t\t}
+\t\t\t}
+\t\t\tif (merged)
+\t\t\t\tcontinue;
+
+\t\t\tfor (nr = max(0, pr - 1); nr <= min(GOODIX_THP_DRV - 1, pr + 1); nr++) {
+\t\t\t\tfor (nc = max(0, pc - 1); nc <= min(GOODIX_THP_SEN - 1, pc + 1); nc++) {
+\t\t\t\t\tint dv = cd->thp_diff[nr * GOODIX_THP_SEN + nc];
+
+\t\t\t\t\tif (dv > 0)
+\t\t\t\t\t\tsum9 += dv;
+\t\t\t\t\tif (dv > GOODIX_THP_WEIGHT_FLOOR) {
+\t\t\t\t\t\tu32 d0 = (u32)(dv - GOODIX_THP_WEIGHT_FLOOR);
+\t\t\t\t\t\ts64 w = (s64)d0 * (s64)int_sqrt(d0 << 4);
+
+\t\t\t\t\t\twsum += w;
+\t\t\t\t\t\trsum += (s64)nr * w;
+\t\t\t\t\t\tcsum += (s64)nc * w;
+\t\t\t\t\t}
+\t\t\t\t}
+\t\t\t}
+\t\t\tif (wsum <= 0)
+\t\t\t\tcontinue;
+
+\t\t\tpx = (int)div64_s64((2 * rsum + wsum) * max_x + (s64)GOODIX_THP_DRV * wsum,
+\t\t\t\t\t    2LL * GOODIX_THP_DRV * wsum);
+\t\t\tpy = (int)div64_s64((2 * csum + wsum) * max_y + (s64)GOODIX_THP_SEN * wsum,
+\t\t\t\t\t    2LL * GOODIX_THP_SEN * wsum);
+\t\t\tpx = clamp_t(int, px, 0, max_x);
+\t\t\tpy = clamp_t(int, py, 0, max_y);
+
+\t\t\tfor (nr = max(0, pr - 2); nr <= min(GOODIX_THP_DRV - 1, pr + 2); nr++)
+\t\t\t\tif (tx_rise[nr] > tx_loc)
+\t\t\t\t\ttx_loc = tx_rise[nr];
+\t\t\tfor (nc = max(0, pc - 2); nc <= min(GOODIX_THP_SEN - 1, pc + 2); nc++)
+\t\t\t\tif (rx_rise[nc] > rx_loc)
+\t\t\t\t\trx_loc = rx_rise[nc];
+
+\t\t\tfor (si = 0; si < GOODIX_THP_MAX_SLOTS; si++) {
+\t\t\t\ts64 dx, dy;
+
+\t\t\t\tif (!cd->thp_slots[si].active)
+\t\t\t\t\tcontinue;
+\t\t\t\tdx = px - cd->thp_slots[si].x;
+\t\t\t\tdy = py - cd->thp_slots[si].y;
+\t\t\t\tif (dx * dx + dy * dy < 220LL * 220LL) {
+\t\t\t\t\tnear_active = true;
+\t\t\t\t\tbreak;
+\t\t\t\t}
+\t\t\t}
+
+\t\t\tif (near_active) {
+\t\t\t\tok = (v >= 35 && sum9 >= 85 && (tx_loc >= 20 || rx_loc >= 20)) ||
+\t\t\t\t     (v >= 130 && sum9 >= 300 && (tx_loc >= 15 || rx_loc >= 15));
+\t\t\t} else {
+\t\t\t\tbool strong_new = v >= 180 && sum9 >= 450 &&
+\t\t\t\t\t\t  tx_loc >= 45 && rx_loc >= 35;
+\t\t\t\tbool normal_new = v >= 65 && sum9 >= 160 &&
+\t\t\t\t\t\t  tx_loc >= 32 && rx_loc >= 24 &&
+\t\t\t\t\t\t  (tx_loc + rx_loc) >= 65;
+
+\t\t\t\tif (strong_new) {
+\t\t\t\t\tok = true;
+\t\t\t\t} else if (normal_new) {
+\t\t\t\t\tif (next_cand_cnt < GOODIX_THP_MAX_SLOTS) {
+\t\t\t\t\t\tnext_cands[next_cand_cnt].x = px;
+\t\t\t\t\t\tnext_cands[next_cand_cnt].y = py;
+\t\t\t\t\t\tnext_cand_cnt++;
+\t\t\t\t\t}
+\t\t\t\t\tfor (j = 0; j < cd->thp_cand_cnt; j++) {
+\t\t\t\t\t\ts64 dx = px - cd->thp_cands[j].x;
+\t\t\t\t\t\ts64 dy = py - cd->thp_cands[j].y;
+
+\t\t\t\t\t\tif (dx * dx + dy * dy < 120LL * 120LL) {
+\t\t\t\t\t\t\tok = true;
+\t\t\t\t\t\t\tbreak;
+\t\t\t\t\t\t}
+\t\t\t\t\t}
+\t\t\t\t}
+\t\t\t}
+
+\t\t\tif (!ok)
+\t\t\t\tcontinue;
+
+\t\t\tpts[pt_cnt].px = px;
+\t\t\tpts[pt_cnt].py = py;
+\t\t\tpts[pt_cnt].maj = clamp_t(int, v / 3, 10, 255);
+\t\t\tpts[pt_cnt].peak_v = v;
+\t\t\tpts[pt_cnt].pr = pr;
+\t\t\tpts[pt_cnt].pc = pc;
+\t\t\tpt_cnt++;
+\t\t}
+\t}
+
+\tcd->thp_cand_cnt = next_cand_cnt;
+\tfor (i = 0; i < next_cand_cnt; i++) {
+\t\tcd->thp_cands[i].x = next_cands[i].x;
+\t\tcd->thp_cands[i].y = next_cands[i].y;
+\t}
+
+\t/* Gentle baseline drift tracking ONLY when completely quiet */
+\tif (!pt_cnt && !active_cnt && max_d < 30 && min_d > -30 &&
+\t    max_tx < 30 && max_rx < 30) {
+\t\tfor (i = 0; i < GOODIX_THP_MUT_N; i++) {
+\t\t\ts16 cur = (s16)get_unaligned_le16(&buf[(GOODIX_THP_MUT_W0 + i) * 2]);
+
+\t\t\tcd->thp_base_mut[i] += (((s32)cur << 8) - cd->thp_base_mut[i]) >> 7;
+\t\t}
+\t\tfor (i = 0; i < GOODIX_THP_DRV; i++) {
+\t\t\ts16 cur = (s16)get_unaligned_le16(&buf[(GOODIX_THP_TX_W0 + i) * 2]);
+
+\t\t\tcd->thp_base_tx[i] += (((s32)cur << 8) - cd->thp_base_tx[i]) >> 7;
+\t\t}
+\t\tfor (i = 0; i < GOODIX_THP_SEN; i++) {
+\t\t\ts16 cur = (s16)get_unaligned_le16(&buf[(GOODIX_THP_RX_W0 + i) * 2]);
+
+\t\t\tcd->thp_base_rx[i] += (((s32)cur << 8) - cd->thp_base_rx[i]) >> 7;
+\t\t}
+\t}
+
+\tnow = ktime_get();
+\t/* Prune expired post-lift rebound entries */
+\tk = 0;
+\tfor (i = 0; i < cd->thp_up_cnt; i++) {
+\t\tif (ktime_to_ns(ktime_sub(now, cd->thp_recent_ups[i].ts)) < GOODIX_THP_REBOUND_NS)
+\t\t\tcd->thp_recent_ups[k++] = cd->thp_recent_ups[i];
+\t}
+\tcd->thp_up_cnt = k;
+
+\t/* Update existing slots */
+\tfor (si = 0; si < GOODIX_THP_MAX_SLOTS; si++) {
+\t\tint best_j = -1;
+\t\ts64 best_dsq = 360LL * 360LL;
+
+\t\tif (!cd->thp_slots[si].active)
+\t\t\tcontinue;
+\t\tfor (j = 0; j < pt_cnt; j++) {
+\t\t\ts64 dx, dy, dsq;
+
+\t\t\tif (used_pts[j])
+\t\t\t\tcontinue;
+\t\t\tdx = pts[j].px - cd->thp_slots[si].x;
+\t\t\tdy = pts[j].py - cd->thp_slots[si].y;
+\t\t\tdsq = dx * dx + dy * dy;
+\t\t\tif (dsq < best_dsq) {
+\t\t\t\tbest_dsq = dsq;
+\t\t\t\tbest_j = j;
+\t\t\t}
+\t\t}
+\t\tif (best_j >= 0) {
+\t\t\tint px = pts[best_j].px;
+\t\t\tint py = pts[best_j].py;
+
+\t\t\tused_pts[best_j] = true;
+\t\t\tif (!cd->thp_slots[si].dragging) {
+\t\t\t\ts64 dx = px - cd->thp_slots[si].down_x;
+\t\t\t\ts64 dy = py - cd->thp_slots[si].down_y;
+
+\t\t\t\tif (dx * dx + dy * dy < GOODIX_THP_TAP_LOCK_SQ) {
+\t\t\t\t\tpx = cd->thp_slots[si].down_x;
+\t\t\t\t\tpy = cd->thp_slots[si].down_y;
+\t\t\t\t} else {
+\t\t\t\t\tcd->thp_slots[si].dragging = true;
+\t\t\t\t}
+\t\t\t}
+\t\t\tif (cd->thp_slots[si].dragging) {
+\t\t\t\tint alpha;
+
+\t\t\t\tif (best_dsq < 100)
+\t\t\t\t\talpha = 65;
+\t\t\t\telse if (best_dsq < 1225)
+\t\t\t\t\talpha = 65 + (int)(((int)int_sqrt((unsigned long)best_dsq) - 10) * 35 / 25);
+\t\t\t\telse
+\t\t\t\t\talpha = 100;
+\t\t\t\tpx = (alpha * px + (100 - alpha) * cd->thp_slots[si].x + 50) / 100;
+\t\t\t\tpy = (alpha * py + (100 - alpha) * cd->thp_slots[si].y + 50) / 100;
+\t\t\t}
+\t\t\tcd->thp_slots[si].x = px;
+\t\t\tcd->thp_slots[si].y = py;
+\t\t\tcd->thp_slots[si].maj = pts[best_j].maj;
+\t\t\tcd->thp_slots[si].miss = 0;
+\t\t} else {
+\t\t\tcd->thp_slots[si].miss++;
+\t\t\tif (cd->thp_slots[si].miss >= GOODIX_THP_MISS_REL) {
+\t\t\t\tif (cd->thp_up_cnt < GOODIX_THP_MAX_SLOTS) {
+\t\t\t\t\tcd->thp_recent_ups[cd->thp_up_cnt].ts = now;
+\t\t\t\t\tcd->thp_recent_ups[cd->thp_up_cnt].x = cd->thp_slots[si].x;
+\t\t\t\t\tcd->thp_recent_ups[cd->thp_up_cnt].y = cd->thp_slots[si].y;
+\t\t\t\t\tcd->thp_up_cnt++;
+\t\t\t\t}
+\t\t\t\tcd->thp_slots[si].active = false;
+\t\t\t}
+\t\t}
+\t}
+
+\t/* Allocate new slots for unmatched touches (with 60ms rebound guard) */
+\tfor (j = 0; j < pt_cnt; j++) {
+\t\tbool rebound = false;
+
+\t\tif (used_pts[j])
+\t\t\tcontinue;
+\t\tif (pts[j].peak_v < 260) {
+\t\t\tfor (i = 0; i < cd->thp_up_cnt; i++) {
+\t\t\t\ts64 dx = pts[j].px - cd->thp_recent_ups[i].x;
+\t\t\t\ts64 dy = pts[j].py - cd->thp_recent_ups[i].y;
+
+\t\t\t\tif (dx * dx + dy * dy < GOODIX_THP_REBOUND_SQ) {
+\t\t\t\t\trebound = true;
+\t\t\t\t\tbreak;
+\t\t\t\t}
+\t\t\t}
+\t\t}
+\t\tif (rebound)
+\t\t\tcontinue;
+\t\tfor (si = 0; si < GOODIX_THP_MAX_SLOTS; si++) {
+\t\t\tif (!cd->thp_slots[si].active) {
+\t\t\t\tcd->thp_slots[si].active = true;
+\t\t\t\tcd->thp_slots[si].x = pts[j].px;
+\t\t\t\tcd->thp_slots[si].y = pts[j].py;
+\t\t\t\tcd->thp_slots[si].down_x = pts[j].px;
+\t\t\t\tcd->thp_slots[si].down_y = pts[j].py;
+\t\t\t\tcd->thp_slots[si].maj = pts[j].maj;
+\t\t\t\tcd->thp_slots[si].dragging = false;
+\t\t\t\tcd->thp_slots[si].miss = 0;
+\t\t\t\tbreak;
+\t\t\t}
+\t\t}
+\t}
+
+\tfor (si = 0; si < GOODIX_THP_MAX_SLOTS; si++) {
+\t\tif (!cd->thp_slots[si].active)
+\t\t\tcontinue;
+\t\tinput_mt_slot(cd->input_dev, si);
+\t\tinput_mt_report_slot_state(cd->input_dev, MT_TOOL_FINGER, true);
+\t\ttouchscreen_report_pos(cd->input_dev, &cd->props,
+\t\t\t\t       cd->thp_slots[si].x, cd->thp_slots[si].y, true);
+\t\tinput_report_abs(cd->input_dev, ABS_MT_TOUCH_MAJOR,
+\t\t\t\t cd->thp_slots[si].maj);
+\t}
+\tinput_mt_sync_frame(cd->input_dev);
+\tinput_sync(cd->input_dev);
+}
+
+static irqreturn_t goodix_berlin_irq(int irq, void *data)
+{
+\tstruct goodix_berlin_core *cd = data;
+\tint error;
+
+\tif (cd->thp_mode && !cd->gesture) {
+\t\tgoodix_berlin_thp_irq(cd);
+\t\treturn IRQ_HANDLED;
+\t}"""
+
+replace_once(GOODIX_C, OLD_GOODIX_IRQ, NEW_GOODIX_IRQ, "goodix_berlin_core.c add IRQ-synced GT9916K THP handler")
+
+OLD_GOODIX_PROBE = """\terror = goodix_berlin_get_ic_info(cd);
+\tif (error) {
+\t\tdev_err(dev, "invalid ic info, abort");
+\t\treturn error;
+\t}
+
+\terror = goodix_berlin_input_dev_config(cd, id);"""
+
+NEW_GOODIX_PROBE = """\terror = goodix_berlin_get_ic_info(cd);
+\tif (error) {
+\t\tdev_err(dev, "invalid ic info, abort");
+\t\treturn error;
+\t}
+
+\terror = goodix_berlin_thp_init(cd);
+\tif (error)
+\t\treturn error;
+
+\terror = goodix_berlin_input_dev_config(cd, id);"""
+
+replace_once(GOODIX_C, OLD_GOODIX_PROBE, NEW_GOODIX_PROBE, "goodix_berlin_core.c hook goodix_berlin_thp_init in probe")
+
+OLD_GOODIX_WAKE = """\tdisable_irq(cd->irq);
+\tcd->gesture = false;
+\tgoodix_berlin_request_handle_reset(cd);
+\tenable_irq(cd->irq);"""
+
+NEW_GOODIX_WAKE = """\tdisable_irq(cd->irq);
+\tcd->gesture = false;
+\tgoodix_thp_reset_state(cd);
+\tgoodix_berlin_request_handle_reset(cd);
+\tenable_irq(cd->irq);"""
+
+replace_once(GOODIX_C, OLD_GOODIX_WAKE, NEW_GOODIX_WAKE, "goodix_berlin_core.c reset THP state on wake")
 
 # 6. Enable built-in TCSR + GPUCC/GXCLKCTL clock controllers in alor.config
 OLD_CFG = """CONFIG_CLK_ALOR_GCC=y
