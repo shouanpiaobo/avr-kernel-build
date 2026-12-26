@@ -86,7 +86,7 @@ jobs:
           EOF
           cat > "tail-stage/$REL/libexec/avr-diag.sh" << 'EOF'
           #!/bin/sh
-          sleep 15
+          sleep 10
           {
             echo "=== INPUT DEVICES ==="
             cat /proc/bus/input/devices 2>&1
@@ -94,7 +94,7 @@ jobs:
             ls -la /dev/dri/ /sys/class/backlight/ 2>&1
             for f in /sys/class/drm/card*-*/status; do [ -e "$f" ] && echo "$f: $(cat "$f")"; done
             echo "=== DISPLAY / TOUCH / RPMH DMESG ==="
-            dmesg | grep -iE 'dispcc|mdss|dpu|dsi|ili97701|panel|backlight|drm|goodix|rpmh-reg|vreg_l' | tail -n 100
+            dmesg | grep -iE 'BOE|dispcc|mdss|dpu|dsi|ili97701|panel|backlight|drm|goodix|rpmh-reg|vreg_l' | tail -n 100
           } > /run/avr-stage5.log 2>&1
           cp /run/avr-stage5.log /var/log/avr-display.log 2>/dev/null || true
           journalctl -u denial.service -n 30 --no-pager -o cat >> /var/log/avr-display.log 2>&1 || true
