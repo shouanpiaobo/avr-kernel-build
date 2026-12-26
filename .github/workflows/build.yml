@@ -28,7 +28,7 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential flex bison bc libssl-dev libelf-dev pahole zstd clang lld llvm
+          sudo apt-get install -y build-essential flex bison bc libssl-dev libelf-dev pahole zstd clang lld llvm erofs-utils
 
       - name: Configure avr
         run: |
@@ -47,8 +47,27 @@ jobs:
           cp build-avr/arch/arm64/boot/dts/qcom/alor-avr-base.dtb out/ 2>/dev/null || true
           cp build-avr/.config out/kernel.config
           cp build-avr/System.map out/ 2>/dev/null || true
-          tar czf out/modules.tar.gz -C build-avr/modules . 2>/dev/null || true
-          (cd build-avr && find . -name '*.ko' | tar czf ../out/modules-ko.tar.gz -T -) 2>/dev/null || true
+
+          REL=$(cat build-avr/include/config/kernel.release)
+          mkdir -p mod-stage tail-stage
+          make -C k ARCH=arm64 LLVM=1 O=../build-avr INSTALL_MOD_PATH=../mod-stage INSTALL_MOD_STRIP=1 modules_install
+          cp -a "mod-stage/lib/modules/$REL" "tail-stage/$REL"
+          rm -f "tail-stage/$REL/build" "tail-stage/$REL/source"
+          cp build-avr/.config "tail-stage/$REL/config"
+          cp build-avr/System.map "tail-stage/$REL/System.map" || true
+          mkdir -p "tail-stage/$REL/libexec" "tail-stage/$REL/firmware/qcom"
+          curl -fsSL https://raw.githubusercontent.com/denialwm/phonewave/main/image/stock-firmware \
+            -o "tail-stage/$REL/libexec/stock-firmware"
+          chmod 755 "tail-stage/$REL/libexec/stock-firmware"
+          cat > "tail-stage/$REL/stock-firmware.conf" << 'EOF'
+          release=avr-stock
+          mounts="vendor=super/vendor$slot vendor_a=super/vendor_a"
+          firmware="qcom=vendor/firmware:vendor_a/firmware"
+          required=""
+          EOF
+          chmod 755 tail-stage
+          mkfs.erofs -b4096 -zlz4hc --all-root -T0 out/tail.erofs tail-stage
+          ls -lh out/Image out/tail.erofs
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4

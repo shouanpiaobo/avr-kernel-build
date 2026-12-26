@@ -7,9 +7,11 @@ Stage 1: TLMM reserved ranges, ramoops, portrait 1440x3168 fbcon, relaxed
 Stage 2: Mainline TCSR (kaanapali), APPS SMMU, 36-bit soc dma-ranges, 19.2 MHz
          bi_tcxo_div2 for GCC, GCC USB GDSCs, SPMI + PMIH010x eUSB2 repeater,
          USB HS gadget (SSH 10.77.71.2 + fastbootd), and UFS storage.
-Stage 3: DRM SimpleDRM (/dev/dri/card0 for Denial WM Wayland desktop), PMK8850
-         (Power/Vol-Down/RTC/reboot-mode), PMH0101 (Vol-Up + RPMh touch rails),
-         AI Assist key, and QUPv3 SE4 SPI + Goodix GT9916 touchscreen.
+Stage 3: DRM SimpleDRM (/dev/dri/card0), PMK8850 (Power/Vol-Down/RTC/reboot-mode),
+         PMH0101 (Vol-Up), and AI Assist key.
+Stage 4: Hardware Adreno 829 GPU (Molokai SM8845 GPUCC, GXCLKCTL, RPMHPD, LLCC,
+         Adreno SMMU, GMU with empty-GMxC fallback, a8xx catalog + UBWC + socinfo,
+         msm.separate_gpu_kms=1) and OVERLAY_FS for boot_b stock-firmware tail.
 """
 from pathlib import Path
 
@@ -17,6 +19,13 @@ ROOT = Path(".")
 DTS = ROOT / "arch/arm64/boot/dts/qcom/alor-avr-base.dts"
 DTSI = ROOT / "arch/arm64/boot/dts/qcom/alor.dtsi"
 GCC_C = ROOT / "drivers/clk/qcom/gcc-alor.c"
+GPUCC_C = ROOT / "drivers/clk/qcom/gpucc-kaanapali.c"
+ADRENO_H = ROOT / "drivers/gpu/drm/msm/adreno/adreno_gpu.h"
+GMU_C = ROOT / "drivers/gpu/drm/msm/adreno/a6xx_gmu.c"
+CAT_C = ROOT / "drivers/gpu/drm/msm/adreno/a6xx_catalog.c"
+UBWC_C = ROOT / "drivers/soc/qcom/ubwc_config.c"
+IDS_H = ROOT / "include/dt-bindings/arm/qcom,ids.h"
+SOCINFO_C = ROOT / "drivers/soc/qcom/socinfo.c"
 CFG = ROOT / "arch/arm64/configs/alor.config"
 DEV_CFG = ROOT / "devices/avr/kernel.config"
 
@@ -98,6 +107,35 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 /* Switch APPS SMMU to mainline qcom,smmu-500 (preserves bootloader display SMRs) */
 &apps_smmu {
 \tcompatible = "qcom,kaanapali-smmu-500", "qcom,smmu-500", "arm,mmu-500";
+};
+
+/* Switch GPUCC to mainline Molokai (SM8845) driver with 19.2 MHz bi_tcxo_div2 */
+&gpucc {
+\tcompatible = "qcom,molokai-gpucc";
+\t/delete-property/ vdd_cx-supply;
+\t/delete-property/ vdd_mx-supply;
+\t/delete-property/ clock-names;
+\tclocks = <&bi_tcxo_div2>,
+\t\t <&gcc GCC_GPU_GPLL0_CLK_SRC>,
+\t\t <&gcc GCC_GPU_GPLL0_DIV_CLK_SRC>;
+};
+
+/* Switch GPU SMMU (kgsl-smmu@3da0000) to mainline qcom,adreno-smmu */
+&kgsl_smmu {
+\tcompatible = "qcom,kaanapali-smmu-500",
+\t\t     "qcom,adreno-smmu",
+\t\t     "qcom,smmu-500",
+\t\t     "arm,mmu-500";
+\t/delete-property/ qcom,use-3-lvl-tables;
+\t/delete-property/ qcom,actlr;
+\t/delete-property/ interconnects;
+\tclock-names = "hlos";
+\tpower-domains = <&gpucc GPU_CC_CX_GDSC>;
+};
+
+/* Disable downstream kgsl stub so mainline gpu@3d00000 owns 0x3d00000 */
+&msm_gpu {
+\tstatus = "disabled";
 };
 
 /* Switch SPMI PMIC arbiter to mainline driver and expose PMK8850 (SID 0), PMH0101 (SID 1), PMIH010x (SID 7) */
@@ -358,7 +396,7 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\tranges;
 
 \t\t/delete-property/ stdout-path;
-\t\tbootargs = "rdinit=/init console=tty0 loglevel=7 ignore_loglevel fw_devlink=permissive clk_ignore_unused pd_ignore_unused cpuidle.off=1 fbcon=nodefer,font:TER16x32 panic=20 bootconfig";
+\t\tbootargs = "rdinit=/init console=tty0 loglevel=7 ignore_loglevel fw_devlink=permissive clk_ignore_unused pd_ignore_unused cpuidle.off=1 fbcon=nodefer,font:TER16x32 msm.separate_gpu_kms=1 panic=20 bootconfig";
 
 \t\tfdt-handoff {
 \t\t\tstock-compatible = "qcom,avr", "motorola,avr",
@@ -548,9 +586,199 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\t\t};
 \t\t};
 \t};
+
+\t/* Mainline Adreno 829 GPU + GMU (Molokai / SM8845) */
+\tgpu: gpu@3d00000 {
+\t\tcompatible = "qcom,adreno-44030a00", "qcom,adreno";
+\t\treg = <0x0 0x03d00000 0x0 0x6c000>,
+\t\t      <0x0 0x03d9e000 0x0 0x2000>;
+\t\treg-names = "kgsl_3d0_reg_memory",
+\t\t\t    "cx_mem";
+
+\t\tinterrupts = <GIC_SPI 300 IRQ_TYPE_LEVEL_HIGH>;
+
+\t\tiommus = <&kgsl_smmu 0 0x0>,
+\t\t\t <&kgsl_smmu 1 0x0>;
+
+\t\toperating-points-v2 = <&gpu_opp_table>;
+
+\t\tqcom,gmu = <&gmu>;
+\t\t#cooling-cells = <2>;
+
+\t\tgpu_opp_table: opp-table {
+\t\t\tcompatible = "operating-points-v2-adreno",
+\t\t\t\t     "operating-points-v2";
+
+\t\t\topp-195000000 {
+\t\t\t\topp-hz = /bits/ 64 <195000000>;
+\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_LOW_SVS_D2>;
+\t\t\t\topp-peak-kBps = <2136718>;
+\t\t\t\tqcom,opp-acd-level = <0xc82f5ffd>;
+\t\t\t};
+
+\t\t\topp-301000000 {
+\t\t\t\topp-hz = /bits/ 64 <301000000>;
+\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_LOW_SVS_D1>;
+\t\t\t\topp-peak-kBps = <5285156>;
+\t\t\t\tqcom,opp-acd-level = <0xc82f5ffd>;
+\t\t\t};
+
+\t\t\topp-403000000 {
+\t\t\t\topp-hz = /bits/ 64 <403000000>;
+\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_LOW_SVS>;
+\t\t\t\topp-peak-kBps = <5285156>;
+\t\t\t\tqcom,opp-acd-level = <0xc8295ffd>;
+\t\t\t};
+
+\t\t\topp-496000000 {
+\t\t\t\topp-hz = /bits/ 64 <496000000>;
+\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_LOW_SVS_L1>;
+\t\t\t\topp-peak-kBps = <5285156>;
+\t\t\t\tqcom,opp-acd-level = <0xc8295ffd>;
+\t\t\t};
+
+\t\t\topp-589000000 {
+\t\t\t\topp-hz = /bits/ 64 <589000000>;
+\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_SVS>;
+\t\t\t\topp-peak-kBps = <6074218>;
+\t\t\t\tqcom,opp-acd-level = <0xc02b5ffd>;
+\t\t\t};
+
+\t\t\topp-660000000 {
+\t\t\t\topp-hz = /bits/ 64 <660000000>;
+\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_SVS_L0>;
+\t\t\t\topp-peak-kBps = <6074218>;
+\t\t\t\tqcom,opp-acd-level = <0x882f5ffd>;
+\t\t\t};
+
+\t\t\topp-714000000 {
+\t\t\t\topp-hz = /bits/ 64 <714000000>;
+\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_SVS_L1>;
+\t\t\t\topp-peak-kBps = <6074218>;
+\t\t\t\tqcom,opp-acd-level = <0x882f5ffd>;
+\t\t\t};
+
+\t\t\topp-732000000 {
+\t\t\t\topp-hz = /bits/ 64 <732000000>;
+\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_SVS_L2>;
+\t\t\t\topp-peak-kBps = <8171875>;
+\t\t\t\tqcom,opp-acd-level = <0x882e5ffd>;
+\t\t\t};
+
+\t\t\topp-795000000 {
+\t\t\t\topp-hz = /bits/ 64 <795000000>;
+\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_NOM>;
+\t\t\t\topp-peak-kBps = <12449218>;
+\t\t\t\tqcom,opp-acd-level = <0x882d5ffd>;
+\t\t\t};
+
+\t\t\topp-891000000 {
+\t\t\t\topp-hz = /bits/ 64 <891000000>;
+\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_NOM_L1>;
+\t\t\t\topp-peak-kBps = <12449218>;
+\t\t\t\tqcom,opp-acd-level = <0xa82b5ffd>;
+\t\t\t};
+
+\t\t\topp-975000000 {
+\t\t\t\topp-hz = /bits/ 64 <975000000>;
+\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_TURBO>;
+\t\t\t\topp-peak-kBps = <14398437>;
+\t\t\t\tqcom,opp-acd-level = <0x882b5ffd>;
+\t\t\t};
+
+\t\t\topp-1025000000 {
+\t\t\t\topp-hz = /bits/ 64 <1025000000>;
+\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_TURBO_L0>;
+\t\t\t\topp-peak-kBps = <14398437>;
+\t\t\t\tqcom,opp-acd-level = <0xa82a5ffd>;
+\t\t\t};
+
+\t\t\topp-1075000000 {
+\t\t\t\topp-hz = /bits/ 64 <1075000000>;
+\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_TURBO_L1>;
+\t\t\t\topp-peak-kBps = <14398437>;
+\t\t\t\tqcom,opp-acd-level = <0x882a5ffd>;
+\t\t\t};
+
+\t\t\topp-1150000000 {
+\t\t\t\topp-hz = /bits/ 64 <1150000000>;
+\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_TURBO_L2>;
+\t\t\t\topp-peak-kBps = <18671875>;
+\t\t\t\tqcom,opp-acd-level = <0xa8295ffd>;
+\t\t\t};
+
+\t\t\topp-1225000000 {
+\t\t\t\topp-hz = /bits/ 64 <1225000000>;
+\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_TURBO_L3>;
+\t\t\t\topp-peak-kBps = <18671875>;
+\t\t\t\tqcom,opp-acd-level = <0x88295ffd>;
+\t\t\t};
+\t\t};
+\t};
+
+\tgmu: gmu@3d37000 {
+\t\tcompatible = "qcom,adreno-gmu-829.0", "qcom,adreno-gmu";
+\t\treg = <0x0 0x03d37000 0x0 0x68000>;
+\t\treg-names = "gmu";
+
+\t\tinterrupts = <GIC_SPI 304 IRQ_TYPE_LEVEL_HIGH>,
+\t\t\t     <GIC_SPI 305 IRQ_TYPE_LEVEL_HIGH>;
+\t\tinterrupt-names = "hfi", "gmu";
+
+\t\tclocks = <&gpucc GPU_CC_AHB_CLK>,
+\t\t\t <&gpucc GPU_CC_CX_GMU_CLK>,
+\t\t\t <&gpucc GPU_CC_CXO_CLK>,
+\t\t\t <&gcc GCC_GPU_GEMNOC_GFX_CLK>,
+\t\t\t <&gpucc GPU_CC_HUB_CX_INT_CLK>;
+\t\tclock-names = "ahb",
+\t\t\t      "gmu",
+\t\t\t      "cxo",
+\t\t\t      "memnoc",
+\t\t\t      "hub";
+
+\t\tpower-domains = <&gpucc GPU_CC_CX_GDSC>,
+\t\t\t\t<&gxclkctl GX_CLKCTL_GX_GDSC>;
+\t\tpower-domain-names = "cx",
+\t\t\t\t     "gx";
+
+\t\tiommus = <&kgsl_smmu 5 0x0>;
+
+\t\tqcom,qmp = <&aoss_qmp>;
+
+\t\toperating-points-v2 = <&gmu_opp_table>;
+
+\t\tgmu_opp_table: opp-table {
+\t\t\tcompatible = "operating-points-v2";
+
+\t\t\topp-475000000 {
+\t\t\t\topp-hz = /bits/ 64 <475000000>;
+\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_LOW_SVS_D1>;
+\t\t\t};
+
+\t\t\topp-575000000 {
+\t\t\t\topp-hz = /bits/ 64 <575000000>;
+\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_LOW_SVS>;
+\t\t\t};
+
+\t\t\topp-700000000 {
+\t\t\t\topp-hz = /bits/ 64 <700000000>;
+\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_SVS>;
+\t\t\t};
+
+\t\t\topp-725000000 {
+\t\t\t\topp-hz = /bits/ 64 <725000000>;
+\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_SVS_L1>;
+\t\t\t};
+
+\t\t\topp-750000000 {
+\t\t\t\topp-hz = /bits/ 64 <750000000>;
+\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_NOM>;
+\t\t\t};
+\t\t};
+\t};
 };"""
 
-replace_once(DTS, OLD_BASE, NEW_BASE, "alor-avr-base.dts Stage 1+2+3 fixes")
+replace_once(DTS, OLD_BASE, NEW_BASE, "alor-avr-base.dts Stage 1+2+3+4 fixes")
 
 # 2. Fix GICv3 ITS address-cells mismatch in alor.dtsi
 OLD_GIC = """\t\t#address-cells = <1>;
@@ -673,6 +901,84 @@ NEW_RSC = """\tapps_rsc: apps_rsc_drv2: rsc@18900000 {
 \t\t\tclock-names = "xo";
 \t\t};
 
+\t\trpmhpd: power-controller {
+\t\t\tcompatible = "qcom,kaanapali-rpmhpd";
+\t\t\toperating-points-v2 = <&rpmhpd_opp_table>;
+\t\t\t#power-domain-cells = <1>;
+
+\t\t\trpmhpd_opp_table: opp-table {
+\t\t\t\tcompatible = "operating-points-v2";
+
+\t\t\t\trpmhpd_opp_ret: opp-16 {
+\t\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_RETENTION>;
+\t\t\t\t};
+
+\t\t\t\trpmhpd_opp_low_svs_d3: opp-50 {
+\t\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_LOW_SVS_D3>;
+\t\t\t\t};
+
+\t\t\t\trpmhpd_opp_low_svs_d2: opp-52 {
+\t\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_LOW_SVS_D2>;
+\t\t\t\t};
+
+\t\t\t\trpmhpd_opp_low_svs_d1: opp-56 {
+\t\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_LOW_SVS_D1>;
+\t\t\t\t};
+
+\t\t\t\trpmhpd_opp_low_svs: opp-64 {
+\t\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_LOW_SVS>;
+\t\t\t\t};
+
+\t\t\t\trpmhpd_opp_low_svs_l1: opp-80 {
+\t\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_LOW_SVS_L1>;
+\t\t\t\t};
+
+\t\t\t\trpmhpd_opp_svs: opp-128 {
+\t\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_SVS>;
+\t\t\t\t};
+
+\t\t\t\trpmhpd_opp_svs_l0: opp-144 {
+\t\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_SVS_L0>;
+\t\t\t\t};
+
+\t\t\t\trpmhpd_opp_svs_l1: opp-192 {
+\t\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_SVS_L1>;
+\t\t\t\t};
+
+\t\t\t\trpmhpd_opp_svs_l2: opp-224 {
+\t\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_SVS_L2>;
+\t\t\t\t};
+
+\t\t\t\trpmhpd_opp_nom: opp-256 {
+\t\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_NOM>;
+\t\t\t\t};
+
+\t\t\t\trpmhpd_opp_nom_l1: opp-320 {
+\t\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_NOM_L1>;
+\t\t\t\t};
+
+\t\t\t\trpmhpd_opp_turbo: opp-384 {
+\t\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_TURBO>;
+\t\t\t\t};
+
+\t\t\t\trpmhpd_opp_turbo_l0: opp-400 {
+\t\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_TURBO_L0>;
+\t\t\t\t};
+
+\t\t\t\trpmhpd_opp_turbo_l1: opp-416 {
+\t\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_TURBO_L1>;
+\t\t\t\t};
+
+\t\t\t\trpmhpd_opp_turbo_l2: opp-432 {
+\t\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_TURBO_L2>;
+\t\t\t\t};
+
+\t\t\t\trpmhpd_opp_turbo_l3: opp-448 {
+\t\t\t\t\topp-level = <RPMH_REGULATOR_LEVEL_TURBO_L3>;
+\t\t\t\t};
+\t\t\t};
+\t\t};
+
 \t\tdcvs_fp: qcom,dcvs-fp {
 \t\t\tcompatible = "qcom,dcvs-fp";
 \t\t\tqcom,ddr-bcm-name = "MC4";
@@ -680,7 +986,69 @@ NEW_RSC = """\tapps_rsc: apps_rsc_drv2: rsc@18900000 {
 \t\t};
 \t};"""
 
-replace_once(DTSI, OLD_RSC, NEW_RSC, "alor.dtsi mainline apps_rsc + rpmhcc")
+replace_once(DTSI, OLD_RSC, NEW_RSC, "alor.dtsi mainline apps_rsc + rpmhcc + rpmhpd")
+
+# 4b. Add rpmhpd header, mainline LLCC, and mainline gxclkctl in alor.dtsi
+OLD_DTSI_INC = """#include <dt-bindings/clock/qcom,aop-qmp.h>"""
+
+NEW_DTSI_INC = """#include <dt-bindings/clock/qcom,aop-qmp.h>
+#include <dt-bindings/power/qcom,rpmhpd.h>"""
+
+replace_once(DTSI, OLD_DTSI_INC, NEW_DTSI_INC, "alor.dtsi include qcom,rpmhpd.h")
+
+OLD_LLCC = """\tcache-controller@31800000 {
+\t\tcompatible = "qcom,alor-llcc";
+\t\treg = <0x0 0x31800000 0x0 0x200000>, <0x0 0x32800000 0x0 0x200000>,
+\t\t\t<0x0 0x31C00000 0x0 0x200000>, <0x0 0x32C00000 0x0 0x200000>,
+\t\t\t<0x0 0x34800000 0x0 0x200000>, <0x0 0x34C00000 0x0 0x200000>;
+\t\treg-names = "llcc0_base", "llcc1_base", "llcc2_base",
+\t\t\t"llcc3_base", "llcc_broadcast_or_base",
+\t\t\t"llcc_broadcast_and_base";"""
+
+NEW_LLCC = """\tcache-controller@31800000 {
+\t\tcompatible = "qcom,kaanapali-llcc";
+\t\treg = <0x0 0x31800000 0x0 0x200000>, <0x0 0x32800000 0x0 0x200000>,
+\t\t\t<0x0 0x31C00000 0x0 0x200000>, <0x0 0x32C00000 0x0 0x200000>,
+\t\t\t<0x0 0x34800000 0x0 0x200000>, <0x0 0x34C00000 0x0 0x200000>;
+\t\treg-names = "llcc0_base", "llcc1_base", "llcc2_base",
+\t\t\t"llcc3_base", "llcc_broadcast_base",
+\t\t\t"llcc_broadcast_and_base";"""
+
+replace_once(DTSI, OLD_LLCC, NEW_LLCC, "alor.dtsi mainline kaanapali LLCC")
+
+OLD_GXCLK = """\tgxclkctl: clock-controller@3d68024 {
+\t\tcompatible = "qcom,canoe-gx_clkctl";
+\t\treg = <0x0 0x3d68024 0x0 0x8>;
+\t\treg-name = "cc_base";
+\t\tpower-domains = <&gpucc GPU_CC_CX_GDSC>;
+\t\tvdd_gfx-supply = <&VDD_GFX_MXC_VOTER_LEVEL>;
+\t\t#power-domain-cells = <1>;
+\t};"""
+
+NEW_GXCLK = """\tgxclkctl: clock-controller@3d64000 {
+\t\tcompatible = "qcom,kaanapali-gxclkctl";
+\t\treg = <0x0 0x03d64000 0x0 0x6000>;
+\t\tpower-domains = <&rpmhpd RPMHPD_GFX>,
+\t\t\t\t<&rpmhpd RPMHPD_GMXC>,
+\t\t\t\t<&gpucc GPU_CC_CX_GDSC>;
+\t\t#power-domain-cells = <1>;
+\t};"""
+
+replace_once(DTSI, OLD_GXCLK, NEW_GXCLK, "alor.dtsi mainline kaanapali gxclkctl")
+
+OLD_GXDBG = """\tgxclkctldebugcc: syscon@3d64000 {
+\t\tcompatible = "syscon";
+\t\treg = <0x0 0x3d64000 0x0 0x5000>;
+\t};"""
+
+NEW_GXDBG = """\t/* gxclkctldebugcc replaced by mainline gxclkctl@3d64000 */"""
+
+replace_once(DTSI, OLD_GXDBG, NEW_GXDBG, "alor.dtsi remove duplicate gxclkctldebugcc")
+
+OLD_DBG_REF = """\t\tqcom,gxclkctl = <&gxclkctldebugcc>;"""
+NEW_DBG_REF = """\t\t/* qcom,gxclkctl removed */"""
+
+replace_once(DTSI, OLD_DBG_REF, NEW_DBG_REF, "alor.dtsi drop debugcc gxclkctldebugcc ref")
 
 # 5. Keep USB GDSCs registered in gcc-alor.c (remove downstream CAF nulling)
 OLD_GDSC = """\tgcc_alor_gdscs[GCC_USB30_PRIM_GDSC] = NULL;
@@ -690,17 +1058,302 @@ NEW_GDSC = """\t/* Keep USB GDSCs registered for mainline dwc3-qcom */"""
 
 replace_once(GCC_C, OLD_GDSC, NEW_GDSC, "gcc-alor.c retain USB GDSCs")
 
-# 6. Enable built-in TCSR clock controller in alor.config
+# 5b. Add Molokai (SM8845) GPUCC support to gpucc-kaanapali.c
+OLD_GPUCC_INC = """#include <linux/module.h>
+#include <linux/platform_device.h>"""
+
+NEW_GPUCC_INC = """#include <linux/module.h>
+#include <linux/of.h>
+#include <linux/platform_device.h>"""
+
+replace_once(GPUCC_C, OLD_GPUCC_INC, NEW_GPUCC_INC, "gpucc-kaanapali.c include of.h")
+
+OLD_GPUCC_PLL = """\t.user_ctl_val = 0x00000408,
+\t.user_ctl_hi_val = 0x00000002,
+};
+
+static struct clk_alpha_pll gpu_cc_pll0 = {"""
+
+NEW_GPUCC_PLL = """\t.user_ctl_val = 0x00000408,
+\t.user_ctl_hi_val = 0x00000002,
+};
+
+/* Molokai (SM8845 / alor) needs a different PLL0 configuration */
+static const struct alpha_pll_config molokai_gpu_cc_pll0_config = {
+\t.l = 0x31,
+\t.cal_l = 0x48,
+\t.alpha = 0x7aaa,
+\t.config_ctl_val = 0x25c400e7,
+\t.config_ctl_hi_val = 0x0a8060e0,
+\t.config_ctl_hi1_val = 0xf51dea20,
+\t.user_ctl_val = 0x00000408,
+\t.user_ctl_hi_val = 0x00000002,
+};
+
+static struct clk_alpha_pll gpu_cc_pll0 = {"""
+
+replace_once(GPUCC_C, OLD_GPUCC_PLL, NEW_GPUCC_PLL, "gpucc-kaanapali.c Molokai PLL0 config")
+
+OLD_GPUCC_PROBE = """static const struct of_device_id gpu_cc_kaanapali_match_table[] = {
+\t{ .compatible = "qcom,kaanapali-gpucc" },
+\t{ }
+};
+MODULE_DEVICE_TABLE(of, gpu_cc_kaanapali_match_table);
+
+static int gpu_cc_kaanapali_probe(struct platform_device *pdev)
+{
+\treturn qcom_cc_probe(pdev, &gpu_cc_kaanapali_desc);
+}"""
+
+NEW_GPUCC_PROBE = """static const struct of_device_id gpu_cc_kaanapali_match_table[] = {
+\t{ .compatible = "qcom,kaanapali-gpucc" },
+\t{ .compatible = "qcom,molokai-gpucc" },
+\t{ }
+};
+MODULE_DEVICE_TABLE(of, gpu_cc_kaanapali_match_table);
+
+static int gpu_cc_kaanapali_probe(struct platform_device *pdev)
+{
+\tif (of_device_is_compatible(pdev->dev.of_node, "qcom,molokai-gpucc")) {
+\t\tgpu_cc_pll0.config = &molokai_gpu_cc_pll0_config;
+
+\t\tgpu_cc_cx_accu_shift_clk.halt_reg = 0x9108;
+\t\tgpu_cc_cx_accu_shift_clk.clkr.enable_reg = 0x9108;
+\t\tgpu_cc_dpm_clk.halt_reg = 0x910c;
+\t\tgpu_cc_dpm_clk.clkr.enable_reg = 0x910c;
+\t\tgpu_cc_memnoc_gfx_clk.halt_reg = 0x90f0;
+\t\tgpu_cc_memnoc_gfx_clk.clkr.enable_reg = 0x90f0;
+\t}
+
+\treturn qcom_cc_probe(pdev, &gpu_cc_kaanapali_desc);
+}"""
+
+replace_once(GPUCC_C, OLD_GPUCC_PROBE, NEW_GPUCC_PROBE, "gpucc-kaanapali.c Molokai match + register shifts")
+
+# 5c. Add Adreno 829 (gen8_9_0) support + GMxC fallback to drm/msm
+OLD_ADRENO_H = """static inline int adreno_is_a830(struct adreno_gpu *gpu)"""
+
+NEW_ADRENO_H = """static inline int adreno_is_a829(struct adreno_gpu *gpu)
+{
+\treturn gpu->info->chip_ids[0] == 0x44030a00;
+}
+
+static inline int adreno_is_a830(struct adreno_gpu *gpu)"""
+
+replace_once(ADRENO_H, OLD_ADRENO_H, NEW_ADRENO_H, "adreno_gpu.h adreno_is_a829")
+
+OLD_GMU_STOP = """\tif (adreno_is_a840(adreno_gpu))
+\t\tbitmask = BIT(30);"""
+
+NEW_GMU_STOP = """\tif (adreno_is_a829(adreno_gpu) || adreno_is_a840(adreno_gpu))
+\t\tbitmask = BIT(30);"""
+
+replace_once(GMU_C, OLD_GMU_STOP, NEW_GMU_STOP, "a6xx_gmu.c A829 RSC bit 30")
+
+OLD_GMU_GMXC = """\tconst char *sec_id;
+\tconst u16 *gmxc;
+\tint ret;
+
+\tgmxc = cmd_db_read_aux_data("gmxc.lvl", NULL);
+\tif (gmxc == ERR_PTR(-EPROBE_DEFER))
+\t\treturn -EPROBE_DEFER;
+
+\t/* If GMxC is present, prefer that as secondary rail for GX votes */
+\tsec_id = IS_ERR_OR_NULL(gmxc) ? "mx.lvl" : "gmxc.lvl";"""
+
+NEW_GMU_GMXC = """\tconst char *sec_id;
+\tconst u16 *gmxc;
+\tsize_t gmxc_len = 0;
+\tint ret;
+
+\tgmxc = cmd_db_read_aux_data("gmxc.lvl", &gmxc_len);
+\tif (gmxc == ERR_PTR(-EPROBE_DEFER))
+\t\treturn -EPROBE_DEFER;
+
+\t/* Fall back to MX when GMxC is listed without any non-zero levels (Molokai) */
+\tif (!IS_ERR_OR_NULL(gmxc)) {
+\t\tsize_t gmxc_cnt = gmxc_len >> 1;
+
+\t\twhile (gmxc_cnt && !gmxc[gmxc_cnt - 1])
+\t\t\tgmxc_cnt--;
+\t\tif (!gmxc_cnt)
+\t\t\tgmxc = NULL;
+\t}
+
+\t/* If GMxC is present with valid levels, prefer it as secondary rail */
+\tsec_id = IS_ERR_OR_NULL(gmxc) ? "mx.lvl" : "gmxc.lvl";"""
+
+replace_once(GMU_C, OLD_GMU_GMXC, NEW_GMU_GMXC, "a6xx_gmu.c empty GMxC fallback to MX")
+
+OLD_CAT_REGS = """\t{ REG_A8XX_VPC_FLATSHADE_MODE_CNTL, 0x00000001, BIT(PIPE_BV) | BIT(PIPE_BR) },
+\t{ },
+};
+
+static const u32 a840_protect_regs[] = {"""
+
+NEW_CAT_REGS = """\t{ REG_A8XX_VPC_FLATSHADE_MODE_CNTL, 0x00000001, BIT(PIPE_BV) | BIT(PIPE_BR) },
+\t{ },
+};
+
+static const struct adreno_reglist_pipe a829_nonctxt_regs[] = {
+\t{ REG_A8XX_CP_SMMU_STREAM_ID_LPAC, 0x00000101, BIT(PIPE_NONE) },
+\t{ REG_A8XX_GRAS_DBG_ECO_CNTL, 0x00000800, BIT(PIPE_BV) | BIT(PIPE_BR) },
+\t{ REG_A8XX_GRAS_TSEFE_DBG_ECO_CNTL, 0x00200000, BIT(PIPE_BV) | BIT(PIPE_BR) },
+\t{ REG_A6XX_PC_AUTO_VERTEX_STRIDE, 0x00000001, BIT(PIPE_BV) | BIT(PIPE_BR) },
+\t{ REG_A8XX_PC_VIS_STREAM_CNTL, 0x10010000, BIT(PIPE_BV) | BIT(PIPE_BR) },
+\t{ REG_A8XX_PC_CONTEXT_SWITCH_STABILIZE_CNTL_1, 0x00000002, BIT(PIPE_BV) | BIT(PIPE_BR) },
+\t{ REG_A8XX_PC_CHICKEN_BITS_1, 0x00000003, BIT(PIPE_BV) | BIT(PIPE_BR) },
+\t{ REG_A8XX_PC_CHICKEN_BITS_2, 0x00000200, BIT(PIPE_BV) | BIT(PIPE_BR) },
+\t{ REG_A8XX_PC_CHICKEN_BITS_3, 0x00500000, BIT(PIPE_BV) | BIT(PIPE_BR) },
+\t{ REG_A8XX_PC_CHICKEN_BITS_4, 0x00500050, BIT(PIPE_BV) | BIT(PIPE_BR) },
+\t/* Disable Dead Draw Merge scheme on RB-HLSQ */
+\t{ REG_A6XX_RB_RBP_CNTL, BIT(5), BIT(PIPE_BV) | BIT(PIPE_BR) },
+\t{ REG_A7XX_RB_CCU_CNTL, 0x00000068, BIT(PIPE_BR) },
+\t/* Partially enable perf clear, Disable DINT to c/z be data forwarding */
+\t{ REG_A7XX_RB_CCU_DBG_ECO_CNTL, 0x00002200, BIT(PIPE_BR) },
+\t{ REG_A8XX_RB_GC_GMEM_PROTECT, 0x02600000, BIT(PIPE_BR) },
+\t{ REG_A8XX_RB_RESOLVE_PREFETCH_CNTL, 0x00000007, BIT(PIPE_BR) },
+\t{ REG_A8XX_RB_CMP_DBG_ECO_CNTL, 0x00004000, BIT(PIPE_BR) },
+\t{ REG_A8XX_RBBM_NC_MODE_CNTL, 0x00000001, BIT(PIPE_NONE) },
+\t{ REG_A8XX_RBBM_SLICE_NC_MODE_CNTL, 0x00000001, BIT(PIPE_NONE) },
+\t{ REG_A8XX_RBBM_POWER_UP_RESET_SW_OVERRIDE, 0x70809060, BIT(PIPE_NONE) },
+\t{ REG_A8XX_RBBM_POWER_UP_RESET_SW_BV_OVERRIDE, 0x30000000, BIT(PIPE_NONE) },
+\t{ REG_A8XX_RBBM_WAIT_IDLE_CLOCKS_CNTL, 0x00000030, BIT(PIPE_NONE) },
+\t{ REG_A8XX_RBBM_WAIT_IDLE_CLOCKS_CNTL2, 0x00000030, BIT(PIPE_NONE) },
+\t{ REG_A8XX_RBBM_INTERFACE_HANG_INT_CNTL, 0x0fffffff, BIT(PIPE_NONE) },
+\t{ REG_A8XX_RBBM_GBIF_CLIENT_QOS_CNTL, 0x22122212, BIT(PIPE_NONE) },
+\t{ REG_A8XX_RBBM_CGC_P2S_CNTL, 0x00000040, BIT(PIPE_NONE) },
+\t/* Disable mode_switch optimization in UMAS */
+\t{ REG_A6XX_SP_CHICKEN_BITS, BIT(24) | BIT(26), BIT(PIPE_NONE) },
+\t/* Disable LPAC large-LM mode */
+\t{ REG_A8XX_SP_SS_CHICKEN_BITS_0, BIT(3), BIT(PIPE_NONE) },
+\t/* Disable PS out of order retire */
+\t{ REG_A7XX_SP_CHICKEN_BITS_2, 0x00c21800, BIT(PIPE_NONE) },
+\t{ REG_A7XX_SP_CHICKEN_BITS_3, 0x00300000, BIT(PIPE_NONE) },
+\t/* Disable SP2TP info attribute */
+\t{ REG_A8XX_SP_CHICKEN_BITS_4, 0x00000002, BIT(PIPE_NONE) },
+\t{ REG_A6XX_SP_PERFCTR_SHADER_MASK, 0x0000003f, BIT(PIPE_NONE) },
+\t{ REG_A7XX_SP_HLSQ_DBG_ECO_CNTL, BIT(14), BIT(PIPE_NONE) },
+\t/* Ignore HLSQ shared constant feedback from SP */
+\t{ REG_A7XX_SP_HLSQ_DBG_ECO_CNTL_1, BIT(17), BIT(PIPE_NONE) },
+\t/* Disable CS dead batch merge */
+\t{ REG_A7XX_SP_HLSQ_DBG_ECO_CNTL_2, BIT(24), BIT(PIPE_NONE) },
+\t{ REG_A8XX_SP_HLSQ_DBG_ECO_CNTL_3, BIT(7), BIT(PIPE_NONE) },
+\t{ REG_A7XX_SP_HLSQ_TIMEOUT_THRESHOLD_DP, 0x00000080, BIT(PIPE_NONE) },
+\t{ REG_A7XX_SP_READ_SEL, 0x0001ff00, BIT(PIPE_NONE) },
+\t{ REG_A6XX_TPL1_DBG_ECO_CNTL, 0x10100000, BIT(PIPE_NONE) },
+\t/* BIT(26): Disable final clamp for bicubic filtering */
+\t{ REG_A6XX_TPL1_DBG_ECO_CNTL1, 0x04000720, BIT(PIPE_NONE) },
+\t{ REG_A6XX_UCHE_MODE_CNTL, 0x80080000, BIT(PIPE_NONE) },
+\t{ REG_A8XX_UCHE_CCHE_MODE_CNTL, 0x00001000, BIT(PIPE_NONE) },
+\t{ REG_A8XX_UCHE_CCHE_CACHE_WAYS, 0x00000800, BIT(PIPE_NONE) },
+\t{ REG_A8XX_UCHE_GBIF_GX_CONFIG, 0x010240e0, BIT(PIPE_NONE) },
+\t{ REG_A8XX_UCHE_VARB_IDLE_TIMEOUT, 0x00000020, BIT(PIPE_NONE) },
+\t{ REG_A7XX_VFD_DBG_ECO_CNTL, 0x00008000, BIT(PIPE_BV) | BIT(PIPE_BR) },
+\t{ REG_A8XX_VFD_CB_BV_THRESHOLD, 0x00500050, BIT(PIPE_BV) | BIT(PIPE_BR) },
+\t{ REG_A8XX_VFD_CB_BR_THRESHOLD, 0x00600060, BIT(PIPE_BV) | BIT(PIPE_BR) },
+\t{ REG_A8XX_VFD_CB_BUSY_REQ_CNT, 0x00200020, BIT(PIPE_BV) | BIT(PIPE_BR) },
+\t{ REG_A8XX_VFD_CB_LP_REQ_CNT, 0x00000020, BIT(PIPE_BV) | BIT(PIPE_BR) },
+\t{ REG_A8XX_VPC_FLATSHADE_MODE_CNTL, 0x00000001, BIT(PIPE_BV) | BIT(PIPE_BR) },
+\t{ },
+};
+
+static const u32 a840_protect_regs[] = {"""
+
+replace_once(CAT_C, OLD_CAT_REGS, NEW_CAT_REGS, "a6xx_catalog.c a829_nonctxt_regs")
+
+OLD_CAT_GPU = """\t\t.speedbins = ADRENO_SPEEDBINS(
+\t\t\t{ 0,   0 },
+\t\t\t{ 273, 1 },
+\t\t\t{ 252, 2 },
+\t\t\t{ 221, 3 },
+\t\t),
+\t}, {
+\t\t.chip_ids = ADRENO_CHIP_IDS(0x44010000),"""
+
+NEW_CAT_GPU = """\t\t.speedbins = ADRENO_SPEEDBINS(
+\t\t\t{ 0,   0 },
+\t\t\t{ 273, 1 },
+\t\t\t{ 252, 2 },
+\t\t\t{ 221, 3 },
+\t\t),
+\t}, {
+\t\t.chip_ids = ADRENO_CHIP_IDS(0x44030a00),
+\t\t.family = ADRENO_8XX_GEN2,
+\t\t.fw = {
+\t\t\t[ADRENO_FW_SQE] = "gen80900_sqe.fw",
+\t\t\t[ADRENO_FW_GMU] = "gen80900_gmu.bin",
+\t\t\t[ADRENO_FW_AQE] = "gen80900_aqe.fw",
+\t\t},
+\t\t.gmem = 2432 * SZ_1K,
+\t\t.inactive_period = DRM_MSM_INACTIVE_PERIOD,
+\t\t.quirks = ADRENO_QUIRK_HAS_CACHED_COHERENT |
+\t\t\t  ADRENO_QUIRK_HAS_HW_APRIV |
+\t\t\t  ADRENO_QUIRK_PREEMPTION |
+\t\t\t  ADRENO_QUIRK_IFPC,
+\t\t.funcs = &a8xx_gpu_funcs,
+\t\t.a6xx = &(const struct a6xx_info) {
+\t\t\t.protect = &a840_protect,
+\t\t\t.nonctxt_reglist = a829_nonctxt_regs,
+\t\t\t.pwrup_reglist = &a840_pwrup_reglist,
+\t\t\t.dyn_pwrup_reglist = &a840_dyn_pwrup_reglist,
+\t\t\t.ifpc_reglist = &a840_ifpc_reglist,
+\t\t\t.gbif_cx = a840_gbif,
+\t\t\t.max_slices = 2,
+\t\t\t.gmu_chipid = 0x8090000,
+\t\t\t.bcms = (const struct a6xx_bcm[]) {
+\t\t\t\t{ .name = "SH0", .buswidth = 16 },
+\t\t\t\t{ .name = "MC0", .buswidth = 4 },
+\t\t\t\t{
+\t\t\t\t\t.name = "ACV",
+\t\t\t\t\t.fixed = true,
+\t\t\t\t\t.perfmode = BIT(2),
+\t\t\t\t\t.perfmode_bw = 10687500,
+\t\t\t\t},
+\t\t\t\t{ /* sentinel */ },
+\t\t\t},
+\t\t},
+\t\t.preempt_record_size = 3708 * SZ_1K,
+\t}, {
+\t\t.chip_ids = ADRENO_CHIP_IDS(0x44010000),"""
+
+replace_once(CAT_C, OLD_CAT_GPU, NEW_CAT_GPU, "a6xx_catalog.c Adreno 829 entry")
+
+# 5d. Add Alor / Molokai UBWC config and SM8845 SoC ID
+OLD_UBWC = """\t{ .compatible = "qcom,kaanapali", .data = &ubwc_6_0_hbb16 },"""
+
+NEW_UBWC = """\t{ .compatible = "qcom,alor", .data = &ubwc_6_0_hbb16 },
+\t{ .compatible = "qcom,kaanapali", .data = &ubwc_6_0_hbb16 },
+\t{ .compatible = "qcom,molokai", .data = &ubwc_6_0_hbb16 },"""
+
+replace_once(UBWC_C, OLD_UBWC, NEW_UBWC, "ubwc_config.c Alor/Molokai UBWC 6.0")
+
+OLD_IDS = """#define QCOM_ID_QCS615\t\t\t680"""
+
+NEW_IDS = """#define QCOM_ID_QCS615\t\t\t680
+#define QCOM_ID_SM8845\t\t\t685"""
+
+replace_once(IDS_H, OLD_IDS, NEW_IDS, "qcom,ids.h QCOM_ID_SM8845")
+
+OLD_SOCINFO = """\t{ qcom_board_id(QCS615) },"""
+
+NEW_SOCINFO = """\t{ qcom_board_id(QCS615) },
+\t{ qcom_board_id(SM8845) },"""
+
+replace_once(SOCINFO_C, OLD_SOCINFO, NEW_SOCINFO, "socinfo.c SM8845")
+
+# 6. Enable built-in TCSR + GPUCC/GXCLKCTL clock controllers in alor.config
 OLD_CFG = """CONFIG_CLK_ALOR_GCC=y
 CONFIG_PINCTRL_ALOR=y"""
 
 NEW_CFG = """CONFIG_CLK_ALOR_GCC=y
+CONFIG_CLK_KAANAPALI_GPUCC=y
 CONFIG_CLK_KAANAPALI_TCSRCC=y
 CONFIG_PINCTRL_ALOR=y"""
 
-replace_once(CFG, OLD_CFG, NEW_CFG, "alor.config enable CONFIG_CLK_KAANAPALI_TCSRCC=y")
+replace_once(CFG, OLD_CFG, NEW_CFG, "alor.config enable TCSRCC + GPUCC/GXCLKCTL")
 
-# 7. Switch to SimpleDRM (/dev/dri/card0) + reboot-mode (defer SPI touch until QUP ICC is ready)
+# 7. SimpleDRM + reboot-mode + OVERLAY_FS (for initramfs stock-firmware tail)
 OLD_DEV_CFG = """CONFIG_FRAMEBUFFER_CONSOLE=y
 CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY=y"""
 
@@ -711,8 +1364,11 @@ CONFIG_FRAMEBUFFER_CONSOLE=y
 CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY=y
 CONFIG_FONTS=y
 CONFIG_FONT_TER16x32=y
-CONFIG_NVMEM_REBOOT_MODE=y"""
+CONFIG_NVMEM_REBOOT_MODE=y
+CONFIG_OVERLAY_FS=y
+CONFIG_EROFS_FS_ZIP_DEFLATE=y
+CONFIG_EROFS_FS_ZIP_ZSTD=y"""
 
-replace_once(DEV_CFG, OLD_DEV_CFG, NEW_DEV_CFG, "devices/avr/kernel.config Stage 3.1 SimpleDRM + reboot-mode")
+replace_once(DEV_CFG, OLD_DEV_CFG, NEW_DEV_CFG, "devices/avr/kernel.config Stage 4 SimpleDRM + reboot-mode + OVERLAY_FS + EROFS zip")
 
-print("[fix_avr] all Stage 1+2+3 fixes applied successfully")
+print("[fix_avr] all Stage 1+2+3+4 fixes applied successfully")
