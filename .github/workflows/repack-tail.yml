@@ -31,14 +31,14 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: Repack tail.erofs (GT9916K calibrated 15x38 THP multitouch)
+      - name: "Repack tail.erofs (GT9916K THP touch v2: 130Hz sensitive & smooth)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
           REL=$(ls tail-stage | head -n 1)
           echo "Release dir: $REL"
 
-          # 1. Install calibrated GT9916K THP 15x38 multitouch daemon
+          # 1. Install v2 GT9916K THP 15x38 multitouch daemon (130Hz, low-latency, edge-tuned)
           cat > "tail-stage/$REL/libexec/avr-thp-touch.py" << 'EOF'
           #!/usr/bin/env python3
           import fcntl
@@ -76,9 +76,17 @@ jobs:
           MAX_X = 1439
           MAX_Y = 3167
           MAX_SLOTS = 5
-          TH_DOWN = 120.0
-          TH_HOLD = 70.0
-          TH_CELL = 50.0
+
+          # Idle noise is ~8; 65 down / 40 hold gives instant light/edge tap response
+          TH_DOWN = 65.0
+          TH_HOLD = 40.0
+          TH_CELL = 30.0
+          WEIGHT_FLOOR = 15.0
+
+          # Edge margin stretch so bezel buttons (top Back, bottom Skip/Next) hit cleanly
+          EDGE_X = 0.25
+          EDGE_Y = 0.30
+          TAP_LOCK_PX = 14.0
 
 
           def open_uinput():
@@ -136,61 +144,85 @@ jobs:
                   off += 1 + ic[off] * 2
               vals = struct.unpack_from("<IHIHIHIHIHHHBBHHHHIHH", ic, off)
               frm_addr, frm_hlen, fw_attr, fw_log = vals[8], vals[9], vals[10], vals[11]
-              # Verified on Y70 BOE GT9916K: active mutual grid is 15x38 starting at
-              # frm_addr + (frm_hlen + fw_attr + fw_log - 6) = 0x104ac; cols 15..16
-              # in the raw 17x38 slice are self-capacitance channels (excluded!).
               act_drv = 15 if drv == 17 else drv
               mut_off = frm_hlen + fw_attr + fw_log - 6
               return act_drv, sen, frm_addr, mut_off
 
 
           def find_touches(diff, drv, sen, th_peak):
-              visited = bytearray(drv * sen)
-              touches = []
+              # Find local maxima >= th_peak so even nearby fingers separate cleanly
+              peaks = []
               for r in range(drv):
                   base_r = r * sen
+                  r0 = 0 if r == 0 else r - 1
+                  r1 = drv - 1 if r == drv - 1 else r + 1
                   for c in range(sen):
-                      idx = base_r + c
-                      if visited[idx] or diff[idx] < TH_CELL:
+                      v = diff[base_r + c]
+                      if v < th_peak:
                           continue
-                      stack = [(r, c)]
-                      visited[idx] = 1
-                      peak_v = -1.0
-                      pr, pc = r, c
-                      while stack:
-                          cr, cc = stack.pop()
-                          v = diff[cr * sen + cc]
-                          if v > peak_v:
-                              peak_v = v
-                              pr, pc = cr, cc
-                          for nr, nc in ((cr - 1, cc), (cr + 1, cc), (cr, cc - 1), (cr, cc + 1)):
-                              if 0 <= nr < drv and 0 <= nc < sen:
-                                  ni = nr * sen + nc
-                                  if not visited[ni] and diff[ni] >= TH_CELL:
-                                      visited[ni] = 1
-                                      stack.append((nr, nc))
-                      if peak_v < th_peak:
-                          continue
-                      wsum = 0.0
-                      rsum = 0.0
-                      csum = 0.0
-                      for nr in range(max(0, pr - 1), min(drv, pr + 2)):
-                          for nc in range(max(0, pc - 1), min(sen, pc + 2)):
-                              w = diff[nr * sen + nc] - 25.0
-                              if w > 0.0:
-                                  wsum += w
-                                  rsum += nr * w
-                                  csum += nc * w
-                      if wsum <= 0.0:
-                          continue
-                      cx = rsum / wsum
-                      cy = csum / wsum
-                      px = max(0, min(MAX_X, int(round(cx * MAX_X / (drv - 1)))))
-                      py = max(0, min(MAX_Y, int(round(cy * MAX_Y / (sen - 1)))))
-                      maj = max(10, min(255, int(peak_v / 4.0)))
-                      touches.append((px, py, maj, peak_v))
-              touches.sort(key=lambda t: t[3], reverse=True)
-              return touches[:MAX_SLOTS]
+                      c0 = 0 if c == 0 else c - 1
+                      c1 = sen - 1 if c == sen - 1 else c + 1
+                      is_max = True
+                      for nr in range(r0, r1 + 1):
+                          nbase = nr * sen
+                          for nc in range(c0, c1 + 1):
+                              if nr == r and nc == c:
+                                  continue
+                              nv = diff[nbase + nc]
+                              if nv > v or (nv == v and (nr < r or (nr == r and nc < c))):
+                                  is_max = False
+                                  break
+                          if not is_max:
+                              break
+                      if is_max:
+                          peaks.append((v, r, c))
+
+              if not peaks:
+                  return []
+
+              peaks.sort(reverse=True)
+              selected = []
+              for v, pr, pc in peaks:
+                  if any(abs(pr - sr) <= 1 and abs(pc - sc) <= 1 for _, sr, sc in selected):
+                      continue
+                  selected.append((v, pr, pc))
+                  if len(selected) >= MAX_SLOTS:
+                      break
+
+              x_span = (drv - 1) - 2.0 * EDGE_X
+              y_span = (sen - 1) - 2.0 * EDGE_Y
+              touches = []
+              for peak_v, pr, pc in selected:
+                  wsum = 0.0
+                  rsum = 0.0
+                  csum = 0.0
+                  for nr in range(max(0, pr - 1), min(drv, pr + 2)):
+                      nbase = nr * sen
+                      for nc in range(max(0, pc - 1), min(sen, pc + 2)):
+                          w = diff[nbase + nc] - WEIGHT_FLOOR
+                          if w > 0.0:
+                              wsum += w
+                              rsum += nr * w
+                              csum += nc * w
+                  if wsum <= 0.0:
+                      continue
+                  cx = rsum / wsum
+                  cy = csum / wsum
+                  nx = (cx - EDGE_X) / x_span
+                  ny = (cy - EDGE_Y) / y_span
+                  if nx < 0.0:
+                      nx = 0.0
+                  elif nx > 1.0:
+                      nx = 1.0
+                  if ny < 0.0:
+                      ny = 0.0
+                  elif ny > 1.0:
+                      ny = 1.0
+                  px = int(round(nx * MAX_X))
+                  py = int(round(ny * MAX_Y))
+                  maj = max(10, min(255, int(peak_v / 3.5)))
+                  touches.append((px, py, maj, peak_v))
+              return touches
 
 
           def main():
@@ -202,38 +234,40 @@ jobs:
               reg_fd = os.open(REG_PATH, os.O_RDONLY)
               drv, sen, frm_addr, mut_off = parse_ic_info(reg_fd)
               n = drv * sen
-              mut_addr = frm_addr + mut_off
               nbytes = n * 2
+              total_read = mut_off + nbytes
               fmt = f"<{n}h"
 
               u_fd = open_uinput()
 
-              # Wait briefly then average 8 idle frames for clean baseline
+              # Initial idle baseline (8 frames average)
               time.sleep(0.2)
               acc = [0.0] * n
               for _ in range(8):
-                  vals = struct.unpack(fmt, os.pread(reg_fd, nbytes, mut_addr))
+                  raw = os.pread(reg_fd, total_read, frm_addr)
+                  vals = struct.unpack_from(fmt, raw, mut_off)
                   for i in range(n):
                       acc[i] += vals[i]
-                  time.sleep(0.015)
+                  time.sleep(0.012)
               base = [v / 8.0 for v in acc]
 
-              slots = [None] * MAX_SLOTS  # (tid, x, y, maj)
+              # Slot state: (tid, x, y, maj, down_x, down_y, dragging)
+              slots = [None] * MAX_SLOTS
               next_tid = 1
               last_fc = -1
               was_down = False
 
               while True:
                   try:
-                      hdr = os.pread(reg_fd, 6, frm_addr)
-                      fc = struct.unpack_from("<H", hdr, 4)[0]
+                      raw = os.pread(reg_fd, total_read, frm_addr)
+                      fc = struct.unpack_from("<H", raw, 4)[0]
                       if fc == last_fc:
-                          time.sleep(0.004)
+                          time.sleep(0.002)
                           continue
                       last_fc = fc
-                      cur = struct.unpack(fmt, os.pread(reg_fd, nbytes, mut_addr))
+                      cur = struct.unpack_from(fmt, raw, mut_off)
                   except OSError:
-                      time.sleep(0.02)
+                      time.sleep(0.015)
                       continue
 
                   diff = [base[i] - cur[i] for i in range(n)]
@@ -245,19 +279,18 @@ jobs:
                   pts = find_touches(diff, drv, sen, th) if max_d >= th else []
 
                   # Slow baseline drift adaptation ONLY when completely untouched
-                  if not pts and max_d < 45.0 and min_d > -45.0:
+                  if not pts and max_d < 35.0 and min_d > -35.0:
                       for i in range(n):
                           base[i] = base[i] * 0.99 + cur[i] * 0.01
 
-                  # Nearest-neighbor slot matching
                   new_slots = [None] * MAX_SLOTS
                   used_pts = set()
                   for si, st in enumerate(slots):
                       if st is None:
                           continue
-                      tid, ox, oy, _ = st
+                      tid, ox, oy, _, dx, dy, dragging = st
                       best_j = -1
-                      best_dist = 320.0
+                      best_dist = 360.0
                       for j, (px, py, maj, _) in enumerate(pts):
                           if j in used_pts:
                               continue
@@ -268,10 +301,21 @@ jobs:
                       if best_j >= 0:
                           used_pts.add(best_j)
                           px, py, maj, _ = pts[best_j]
-                          if best_dist < 35.0:
-                              px = int(round(0.60 * px + 0.40 * ox))
-                              py = int(round(0.60 * py + 0.40 * oy))
-                          new_slots[si] = (tid, px, py, maj)
+                          if not dragging:
+                              if math.hypot(px - dx, py - dy) < TAP_LOCK_PX:
+                                  px, py = dx, dy
+                              else:
+                                  dragging = True
+                          if dragging:
+                              if best_dist < 15.0:
+                                  alpha = 0.45
+                              elif best_dist < 60.0:
+                                  alpha = 0.45 + 0.45 * ((best_dist - 15.0) / 45.0)
+                              else:
+                                  alpha = 1.0
+                              px = int(round(alpha * px + (1.0 - alpha) * ox))
+                              py = int(round(alpha * py + (1.0 - alpha) * oy))
+                          new_slots[si] = (tid, px, py, maj, dx, dy, dragging)
 
                   for j, (px, py, maj, _) in enumerate(pts):
                       if j in used_pts:
@@ -280,7 +324,7 @@ jobs:
                           if new_slots[si] is None:
                               tid = next_tid
                               next_tid = (next_tid % 65000) + 1
-                              new_slots[si] = (tid, px, py, maj)
+                              new_slots[si] = (tid, px, py, maj, px, py, False)
                               break
 
                   evs = []
@@ -290,11 +334,15 @@ jobs:
                       new = new_slots[si]
                       if old is None and new is None:
                           continue
+                      if old is not None and new is not None and old[1] == new[1] and old[2] == new[2] and abs(old[3] - new[3]) < 8:
+                          if first_active is None:
+                              first_active = (new[1], new[2])
+                          continue
                       evs.append((EV_ABS, ABS_MT_SLOT, si))
                       if new is None:
                           evs.append((EV_ABS, ABS_MT_TRACKING_ID, -1))
                       else:
-                          tid, px, py, maj = new
+                          tid, px, py, maj = new[0], new[1], new[2], new[3]
                           if old is None:
                               evs.append((EV_ABS, ABS_MT_TRACKING_ID, tid))
                           evs.append((EV_ABS, ABS_MT_POSITION_X, px))
@@ -303,12 +351,12 @@ jobs:
                           if first_active is None:
                               first_active = (px, py)
 
-                  is_down = first_active is not None
+                  is_down = any(s is not None for s in new_slots)
                   if is_down and not was_down:
                       evs.append((EV_KEY, BTN_TOUCH, 1))
                   elif not is_down and was_down:
                       evs.append((EV_KEY, BTN_TOUCH, 0))
-                  if first_active is not None:
+                  if first_active is not None and evs:
                       evs.append((EV_ABS, ABS_X, first_active[0]))
                       evs.append((EV_ABS, ABS_Y, first_active[1]))
 
@@ -318,7 +366,7 @@ jobs:
 
                   slots = new_slots
                   was_down = is_down
-                  time.sleep(0.005)
+                  time.sleep(0.002)
 
 
           if __name__ == "__main__":
@@ -326,7 +374,7 @@ jobs:
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-thp-touch.py"
 
-          # 2. Install systemd service starting BEFORE denial.service
+          # 2. High-priority systemd service starting BEFORE denial.service
           mkdir -p "tail-stage/$REL/systemd/system/multi-user.target.wants"
           cat > "tail-stage/$REL/systemd/system/avr-thp-touch.service" << 'EOF'
           [Unit]
@@ -336,6 +384,7 @@ jobs:
 
           [Service]
           Type=simple
+          Nice=-10
           ExecStart=/bin/sh -c 'exec /usr/bin/python3 -u /usr/lib/modules/$(uname -r)/libexec/avr-thp-touch.py'
           Restart=always
           RestartSec=1
@@ -345,7 +394,7 @@ jobs:
           EOF
           ln -sf ../avr-thp-touch.service "tail-stage/$REL/systemd/system/multi-user.target.wants/avr-thp-touch.service"
 
-          # 3. Restore silent fallback-only avr-diag.sh so Denial OS GUI stays on screen!
+          # 3. Silent fallback-only avr-diag.sh so Denial OS GUI stays on screen
           cat > "tail-stage/$REL/libexec/avr-diag.sh" << 'EOF'
           #!/bin/sh
           sleep 25
