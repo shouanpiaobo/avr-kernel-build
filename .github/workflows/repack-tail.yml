@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (GT9916K THP v6: anti-bounce + pad-merge + 3x HiDPI)"
+      - name: "Repack tail.erofs (GT9916K THP v7: anti-rebound + sharp centroid + 3x HiDPI)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -95,8 +95,10 @@ jobs:
 
           WEIGHT_FLOOR = 16.0
           TAP_LOCK_PX = 10.0
-          # Hold an active touch across 1 missing/glitched frame (~7.7ms) to kill keyboard double-taps
-          MISS_RELEASE = 2
+          # Survive 2 glitched/dipped frames (~15ms) and suppress 60ms post-lift key rebound
+          MISS_RELEASE = 3
+          REBOUND_SEC = 0.060
+          REBOUND_PX = 160.0
 
 
           def open_uinput():
@@ -214,6 +216,7 @@ jobs:
                               sum9 += dv
                           w = dv - WEIGHT_FLOOR
                           if w > 0.0:
+                              w = w * math.sqrt(w)
                               wsum += w
                               rsum += nr * w
                               csum += nc * w
@@ -281,8 +284,9 @@ jobs:
               return [(t[3], t[4], t[5], t[0]) for t in selected], next_candidates
 
 
-          def update_slots(slots, pts, next_tid):
-              """Match active slots with lift-bounce hysteresis (MISS_RELEASE frames)."""
+          def update_slots(slots, pts, next_tid, now, recent_ups):
+              """Match active slots with lift-bounce hysteresis and 60ms post-lift rebound suppression."""
+              recent_ups = [(t, ux, uy) for t, ux, uy in recent_ups if (now - t) < REBOUND_SEC]
               new_slots = [None] * MAX_SLOTS
               used_pts = set()
               for si, st in enumerate(slots):
@@ -320,9 +324,14 @@ jobs:
                       # Grace period: survive 1 brief glitched/dipped frame without bouncing finger-up
                       if miss + 1 < MISS_RELEASE:
                           new_slots[si] = (tid, ox, oy, omaj, dx, dy, dragging, miss + 1)
+                      else:
+                          recent_ups.append((now, ox, oy))
 
-              for j, (px, py, maj, _) in enumerate(pts):
+              for j, (px, py, maj, peak_v) in enumerate(pts):
                   if j in used_pts:
+                      continue
+                  # Suppress capacitive lift-off rebound at the same key within 60ms
+                  if peak_v < 260.0 and any(math.hypot(px - ux, py - uy) < REBOUND_PX for _, ux, uy in recent_ups):
                       continue
                   for si in range(MAX_SLOTS):
                       if new_slots[si] is None:
@@ -330,7 +339,7 @@ jobs:
                           next_tid = (next_tid % 65000) + 1
                           new_slots[si] = (tid, px, py, maj, px, py, False, 0)
                           break
-              return new_slots, next_tid
+              return new_slots, next_tid, recent_ups
 
 
           def calibrate_baseline(reg_fd, frm_addr):
@@ -372,6 +381,7 @@ jobs:
               last_fc = -1
               was_down = False
               prev_candidates = []
+              recent_ups = []
 
               while True:
                   try:
@@ -413,7 +423,8 @@ jobs:
                       for i in range(SEN):
                           base_rx[i] = base_rx[i] * 0.992 + ws[RX_W0 + i] * 0.008
 
-                  new_slots, next_tid = update_slots(slots, pts, next_tid)
+                  now = time.monotonic()
+                  new_slots, next_tid, recent_ups = update_slots(slots, pts, next_tid, now, recent_ups)
 
                   evs = []
                   first_active = None
