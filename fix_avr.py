@@ -30,6 +30,7 @@ UBWC_C = ROOT / "drivers/soc/qcom/ubwc_config.c"
 IDS_H = ROOT / "include/dt-bindings/arm/qcom,ids.h"
 SOCINFO_C = ROOT / "drivers/soc/qcom/socinfo.c"
 RPMHPD_C = ROOT / "drivers/pmdomain/qcom/rpmhpd.c"
+PINCTRL_C = ROOT / "drivers/pinctrl/qcom/pinctrl-alor.c"
 CFG = ROOT / "arch/arm64/configs/alor.config"
 DEV_CFG = ROOT / "devices/avr/kernel.config"
 
@@ -1513,6 +1514,20 @@ NEW_RPMHPD_SYNC = """static void rpmhpd_sync_state(struct device *dev)
 }"""
 
 replace_once(RPMHPD_C, OLD_RPMHPD_SYNC, NEW_RPMHPD_SYNC, "rpmhpd.c preserve bootloader rails on sync_state")
+
+# 5z. Fix Linux 7.3 strict pinmux: mark gpio & egpio as GPIO pinfunctions in pinctrl-alor.c
+replace_once(
+    PINCTRL_C,
+    "\tMSM_PIN_FUNCTION(gpio),",
+    "\tMSM_GPIO_PIN_FUNCTION(gpio),",
+    "pinctrl-alor.c mark gpio as MSM_GPIO_PIN_FUNCTION",
+)
+replace_once(
+    PINCTRL_C,
+    "\tMSM_PIN_FUNCTION(egpio),",
+    "\tMSM_GPIO_PIN_FUNCTION(egpio),",
+    "pinctrl-alor.c mark egpio as MSM_GPIO_PIN_FUNCTION",
+)
 
 # 6. Enable built-in TCSR + GPUCC/GXCLKCTL clock controllers in alor.config
 OLD_CFG = """CONFIG_CLK_ALOR_GCC=y
