@@ -67,6 +67,48 @@ jobs:
           firmware="qcom=vendor/firmware:modem/image:vendor_a/firmware:modem_a/image"
           required=""
           EOF
+          cat > "tail-stage/$REL/libexec/avr-diag.sh" << 'EOF'
+          #!/bin/sh
+          sleep 25
+          pgrep -x deniald >/dev/null 2>&1 && exit 0
+          pkill -TERM boot-animation 2>/dev/null || true
+          systemctl stop getty@tty1.service 2>/dev/null || true
+          sleep 2
+          for v in /sys/class/vtconsole/vtcon*; do
+            echo 1 > "$v/bind" 2>/dev/null || true
+          done
+          {
+            printf '\033[2J\033[H'
+            echo "=== 1. DRI & RELEASE ==="
+            uname -r
+            ls -la /dev/dri 2>&1
+            echo "=== 2. MOUNTS & GEN809 FW ==="
+            mount | grep -E 'modules|stock-firmware|firmware' | cut -c1-88
+            ls "/usr/lib/modules/$(uname -r)/firmware/qcom" 2>&1 | grep -iE 'gen809|zap|gmu|sqe|aqe' | tr '\n' ' '; echo
+            find /run/stock-firmware -maxdepth 3 -iname '*gen809*' 2>/dev/null | head -n 8
+            echo "=== 3. DMESG GPU/FW ==="
+            dmesg | grep -iE 'modules of|stock-firmware|msn|adreno|gmu|gpucc|gxclk|smmu|llcc|rpmhpd|gen809|zap|drm|aoss' | tail -n 28 | cut -c1-88
+            echo "=== 4. DENIAL SERVICE ==="
+            ls -la /etc/systemd/system/denial.service.d/ 2>&1 | tail -n 4
+            systemctl is-active denial.service 2>&1
+            journalctl -u denial.service -n 16 --no-pager -o cat 2>&1 | cut -c1-88
+          } > /dev/tty1 2>&1
+          EOF
+          chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
+          mkdir -p "tail-stage/$REL/systemd/system/multi-user.target.wants"
+          cat > "tail-stage/$REL/systemd/system/avr-diag.service" << 'EOF'
+          [Unit]
+          Description=AVR Stage 4 GPU/Denial on-screen diagnostic
+          After=systemd-user-sessions.service denial.service
+
+          [Service]
+          Type=simple
+          ExecStart=/bin/sh -c 'exec /usr/lib/modules/$(uname -r)/libexec/avr-diag.sh'
+
+          [Install]
+          WantedBy=multi-user.target
+          EOF
+          ln -s ../avr-diag.service "tail-stage/$REL/systemd/system/multi-user.target.wants/avr-diag.service"
           chmod 755 tail-stage
           mkfs.erofs -b4096 -zlz4hc --all-root -T0 out/tail.erofs tail-stage
           ls -lh out/Image out/tail.erofs
