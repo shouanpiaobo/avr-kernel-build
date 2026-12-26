@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: Repack tail.erofs (Stage 5 on-screen touch & keys diagnostic)
+      - name: Repack tail.erofs (Stage 5 live touch IRQ/evdev/deniald diagnostic)
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -40,26 +40,36 @@ jobs:
 
           cat > "tail-stage/$REL/libexec/avr-diag.sh" << 'EOF'
           #!/bin/sh
-          sleep 18
+          sleep 16
           systemctl stop denial.service getty@tty1.service 2>/dev/null || true
           pkill -TERM deniald boot-animation 2>/dev/null || true
           sleep 2
           for v in /sys/class/vtconsole/vtcon*; do
             echo 1 > "$v/bind" 2>/dev/null || true
           done
+          EV=/dev/input/event2
           {
             printf '\033[2J\033[H'
-            echo "=== 1. INPUT DEVICES ==="
-            grep -E 'Name=|Handlers=' /proc/bus/input/devices 2>&1
-            echo "=== 2. SPI & REGULATORS ==="
-            ls -1 /sys/bus/spi/devices 2>&1 | tr '\n' ' '; echo ""
-            grep -H . /sys/class/regulator/regulator.*/name 2>/dev/null | grep -iE 'l4b|l14b|goodix|touch'
-            echo "=== 3. DEFERRED ==="
-            cat /sys/kernel/debug/devices_deferred 2>/dev/null | grep -iE 'goodix|spi|geni|qup|pm8550|gpio-keys|rpmh|ac0000|a90000' | head -n 12 | cut -c1-88
-            echo "=== 4. DMESG TOUCH/SPI/PMIC/RPMH ==="
-            dmesg | grep -iE 'goodix|geni|spi|ac0000|a90000|pm8550|pmk8|gpio-keys|rpmh-reg|l4b|l14b' | tail -n 32 | cut -c1-88
-            echo "=== 5. STOCK QUP/GOODIX FW ==="
-            find /run/stock-firmware -maxdepth 4 \( -iname '*qupv3*' -o -iname '*goodix*' -o -iname '*gt99*' -o -iname '*touch*' \) 2>/dev/null | head -n 10 | cut -c1-88
+            echo "=========================================="
+            echo "   TOUCH THE SCREEN NOW! (10 SECONDS)     "
+            echo "=========================================="
+            echo "IRQ BEFORE: $(grep -i goodix /proc/interrupts 2>&1)"
+            echo "SYSFS spi4.0:"
+            for f in /sys/bus/spi/devices/spi4.0/*; do
+              [ -f "$f" ] && [ -r "$f" ] && echo "  $(basename "$f"): $(head -c 60 "$f" 2>/dev/null | tr '\0\n' '  ')"
+            done | head -n 8
+            echo "UDEV event2:"
+            udevadm info -q property "$EV" 2>&1 | grep -E 'ID_INPUT|NAME|DEVNAME' | head -n 8
+          } > /dev/tty1 2>&1
+          timeout 10 od -An -tu2 -v -w24 "$EV" > /tmp/ev2.txt 2>&1 || true
+          {
+            echo "IRQ AFTER:  $(grep -i goodix /proc/interrupts 2>&1)"
+            echo "EV2 EVENTS (lines=$(wc -l < /tmp/ev2.txt)):"
+            head -n 8 /tmp/ev2.txt | cut -c1-88
+            echo "DMESG GOODIX/SPI AFTER TOUCH:"
+            dmesg | grep -iE 'goodix|spi4|geni' | tail -n 10 | cut -c1-88
+            echo "DENIALD LOG:"
+            journalctl -u denial.service -n 22 --no-pager -o cat 2>&1 | cut -c1-88
           } > /dev/tty1 2>&1
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
