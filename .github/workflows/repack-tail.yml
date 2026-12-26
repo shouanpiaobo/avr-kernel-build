@@ -31,311 +31,434 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (GT9916K full-frame boundary & index-finger cal)"
+      - name: "Repack tail.erofs (GT9916K THP v3: true 17x38 + self-cap fusion)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
           REL=$(ls tail-stage | head -n 1)
           echo "Release dir: $REL"
 
-          # Full-frame boundary + index-finger vs thumb live calibration tool
-          cat > "tail-stage/$REL/libexec/avr-thp-cal.py" << 'EOF'
+          # 1. Install v3 GT9916K THP 17x38 Mutual + 17/38 Self-Cap Fused 130Hz Multitouch Driver
+          cat > "tail-stage/$REL/libexec/avr-thp-touch.py" << 'EOF'
           #!/usr/bin/env python3
+          import fcntl
+          import math
           import os
           import struct
-          import sys
           import time
 
           REG_PATH = "/sys/bus/spi/devices/spi4.0/registers"
-          TTY_PATH = "/dev/tty1"
+          UINPUT_PATH = "/dev/uinput"
+
+          UI_SET_EVBIT = 0x40045564
+          UI_SET_KEYBIT = 0x40045565
+          UI_SET_ABSBIT = 0x40045567
+          UI_SET_PROPBIT = 0x4004556E
+          UI_ABS_SETUP = 0x401C5504
+          UI_DEV_SETUP = 0x405C5503
+          UI_DEV_CREATE = 0x5501
+
+          EV_SYN = 0
+          EV_KEY = 1
+          EV_ABS = 3
+          SYN_REPORT = 0
+          BTN_TOUCH = 0x14A
+          INPUT_PROP_DIRECT = 1
+
+          ABS_X = 0
+          ABS_Y = 1
+          ABS_MT_SLOT = 47
+          ABS_MT_TOUCH_MAJOR = 48
+          ABS_MT_POSITION_X = 53
+          ABS_MT_POSITION_Y = 54
+          ABS_MT_TRACKING_ID = 57
+
+          MAX_X = 1439
+          MAX_Y = 3167
+          MAX_SLOTS = 5
+
+          # Hardware-verified GT9916K THP frame layout (1872B total):
+          #   words 0..9     (bytes    0..19):  frame header (fc at byte 4..5)
+          #   words 10..655  (bytes   20..1311): 17x38 = 646 mutual cap (touch -> DROP)
+          #   words 656..658 (bytes 1312..1317): 6B separator
+          #   words 659..675 (bytes 1318..1351): 17 Tx self-cap (touch -> RISE)
+          #   words 676..713 (bytes 1352..1427): 38 Rx self-cap (touch -> RISE)
+          DRV = 17
+          SEN = 38
+          MUT_W0 = 10
+          MUT_N = DRV * SEN
+          TX_W0 = 659
+          RX_W0 = 676
+          READ_WORDS = RX_W0 + SEN
+          READ_BYTES = READ_WORDS * 2
+          FRAME_FMT = f"<{READ_WORDS}h"
+
+          # Mutual + self-cap fused thresholds (zero ghosts, instant light index-finger taps)
+          WEIGHT_FLOOR = 14.0
+          TAP_LOCK_PX = 10.0
 
 
-          def parse_ic_info(reg_fd):
-              raw_len = struct.unpack("<H", os.pread(reg_fd, 2, 0x10070))[0]
-              ic = os.pread(reg_fd, min(raw_len, 512), 0x10070)
-              drv, sen = ic[28], ic[29]
-              off = 32
-              for _ in range(5):
-                  off += 1 + ic[off] * 2
-              vals = struct.unpack_from("<IHIHIHIHIHHHBBHHHHIHH", ic, off)
-              return {
-                  "drv": drv,
-                  "sen": sen,
-                  "frm_addr": vals[8],
-                  "frm_hlen": vals[9],
-                  "fw_attr": vals[10],
-                  "fw_log": vals[11],
-                  "mut_l": vals[14],
-                  "slf_l": vals[15],
-                  "noi_l": vals[16],
-              }
+          def open_uinput():
+              fd = os.open(UINPUT_PATH, os.O_WRONLY | os.O_NONBLOCK)
+              fcntl.ioctl(fd, UI_SET_EVBIT, EV_SYN)
+              fcntl.ioctl(fd, UI_SET_EVBIT, EV_KEY)
+              fcntl.ioctl(fd, UI_SET_EVBIT, EV_ABS)
+              fcntl.ioctl(fd, UI_SET_KEYBIT, BTN_TOUCH)
+              fcntl.ioctl(fd, UI_SET_PROPBIT, INPUT_PROP_DIRECT)
+
+              abs_defs = [
+                  (ABS_X, 0, MAX_X, 20),
+                  (ABS_Y, 0, MAX_Y, 20),
+                  (ABS_MT_SLOT, 0, MAX_SLOTS - 1, 0),
+                  (ABS_MT_TRACKING_ID, 0, 65535, 0),
+                  (ABS_MT_POSITION_X, 0, MAX_X, 20),
+                  (ABS_MT_POSITION_Y, 0, MAX_Y, 20),
+                  (ABS_MT_TOUCH_MAJOR, 0, 255, 0),
+              ]
+              for code, mn, mx, res in abs_defs:
+                  fcntl.ioctl(fd, UI_SET_ABSBIT, code)
+                  setup = struct.pack("<Hxxiiiiii", code, 0, mn, mx, 0, 0, res)
+                  fcntl.ioctl(fd, UI_ABS_SETUP, setup)
+
+              dev = struct.pack(
+                  "<HHHH80sI",
+                  0x19,
+                  0x27C6,
+                  0x9916,
+                  1,
+                  b"Goodix GT9916K THP Touch",
+                  0,
+              )
+              fcntl.ioctl(fd, UI_DEV_SETUP, dev)
+              fcntl.ioctl(fd, UI_DEV_CREATE)
+              return fd
 
 
-          def find_runs(vals, lo, hi, min_len=8):
-              runs = []
-              s = None
-              for i, v in enumerate(vals):
-                  if lo <= v <= hi:
-                      if s is None:
-                          s = i
+          def emit_events(fd, evs):
+              if not evs:
+                  return
+              ns = time.time_ns()
+              sec = ns // 1_000_000_000
+              usec = (ns % 1_000_000_000) // 1000
+              buf = b"".join(struct.pack("<qqHHi", sec, usec, t, c, v) for t, c, v in evs)
+              os.write(fd, buf)
+
+
+          def read_frm_addr(reg_fd):
+              try:
+                  raw_len = struct.unpack("<H", os.pread(reg_fd, 2, 0x10070))[0]
+                  ic = os.pread(reg_fd, min(raw_len, 512), 0x10070)
+                  off = 32
+                  for _ in range(5):
+                      off += 1 + ic[off] * 2
+                  vals = struct.unpack_from("<IHIHIHIHIHHHBBHHHHIHH", ic, off)
+                  if 0x10000 <= vals[8] <= 0x20000:
+                      return vals[8]
+              except OSError:
+                  pass
+              return 0x10400
+
+
+          def find_touches(diff, tx_rise, rx_rise, is_holding):
+              th_scan = 35.0 if is_holding else 55.0
+              peaks = []
+              for r in range(DRV):
+                  base_r = r * SEN
+                  r0 = 0 if r == 0 else r - 1
+                  r1 = DRV - 1 if r == DRV - 1 else r + 1
+                  for c in range(SEN):
+                      v = diff[base_r + c]
+                      if v < th_scan:
+                          continue
+                      c0 = 0 if c == 0 else c - 1
+                      c1 = SEN - 1 if c == SEN - 1 else c + 1
+                      is_max = True
+                      for nr in range(r0, r1 + 1):
+                          nbase = nr * SEN
+                          for nc in range(c0, c1 + 1):
+                              if nr == r and nc == c:
+                                  continue
+                              nv = diff[nbase + nc]
+                              if nv > v or (nv == v and (nr < r or (nr == r and nc < c))):
+                                  is_max = False
+                                  break
+                          if not is_max:
+                              break
+                      if is_max:
+                          peaks.append((v, r, c))
+
+              if not peaks:
+                  return []
+
+              peaks.sort(reverse=True)
+              selected = []
+              for v, pr, pc in peaks:
+                  if any(abs(pr - t[1]) <= 1 and abs(pc - t[2]) <= 1 for t in selected):
+                      continue
+
+                  # Compute 3x3 mutual energy + weighted centroid
+                  sum9 = 0.0
+                  wsum = 0.0
+                  rsum = 0.0
+                  csum = 0.0
+                  for nr in range(max(0, pr - 1), min(DRV, pr + 2)):
+                      nbase = nr * SEN
+                      for nc in range(max(0, pc - 1), min(SEN, pc + 2)):
+                          dv = diff[nbase + nc]
+                          if dv > 0.0:
+                              sum9 += dv
+                          w = dv - WEIGHT_FLOOR
+                          if w > 0.0:
+                              wsum += w
+                              rsum += nr * w
+                              csum += nc * w
+
+                  if wsum <= 0.0:
+                      continue
+
+                  # Cross-check with self-cap Tx[pr+-2] & Rx[pc+-2] to kill 100% of display noise
+                  tx_loc = max(tx_rise[max(0, pr - 2) : min(DRV, pr + 3)])
+                  rx_loc = max(rx_rise[max(0, pc - 2) : min(SEN, pc + 3)])
+
+                  if is_holding:
+                      ok = (
+                          (v >= 35.0 and sum9 >= 80.0 and (tx_loc >= 20.0 or rx_loc >= 20.0))
+                          or (v >= 120.0 and sum9 >= 280.0)
+                      )
                   else:
-                      if s is not None:
-                          if i - s >= min_len:
-                              runs.append((s, i - 1))
-                          s = None
-              if s is not None and len(vals) - s >= min_len:
-                  runs.append((s, len(vals) - 1))
-              return runs
+                      ok = (
+                          (v >= 55.0 and sum9 >= 130.0 and tx_loc >= 35.0 and rx_loc >= 30.0)
+                          or (v >= 220.0 and sum9 >= 550.0 and (tx_loc >= 25.0 or rx_loc >= 25.0))
+                      )
+
+                  if not ok:
+                      continue
+
+                  cx = rsum / wsum
+                  cy = csum / wsum
+                  px = int(round((cx / (DRV - 1)) * MAX_X))
+                  py = int(round((cy / (SEN - 1)) * MAX_Y))
+                  if px < 0:
+                      px = 0
+                  elif px > MAX_X:
+                      px = MAX_X
+                  if py < 0:
+                      py = 0
+                  elif py > MAX_Y:
+                      py = MAX_Y
+                  maj = max(10, min(255, int(v / 3.0)))
+                  selected.append((v, pr, pc, px, py, maj))
+                  if len(selected) >= MAX_SLOTS:
+                      break
+
+              return [(t[3], t[4], t[5], t[0]) for t in selected]
+
+
+          def calibrate_baseline(reg_fd, frm_addr):
+              # Collect 11 frames and take robust 75th-percentile for mutual (immune to brief drops)
+              # and 25th-percentile for self-cap (immune to brief rises)
+              samples_mut = [[] for _ in range(MUT_N)]
+              samples_tx = [[] for _ in range(DRV)]
+              samples_rx = [[] for _ in range(SEN)]
+              for _ in range(11):
+                  raw = os.pread(reg_fd, READ_BYTES, frm_addr)
+                  ws = struct.unpack_from(FRAME_FMT, raw, 0)
+                  for i in range(MUT_N):
+                      samples_mut[i].append(ws[MUT_W0 + i])
+                  for i in range(DRV):
+                      samples_tx[i].append(ws[TX_W0 + i])
+                  for i in range(SEN):
+                      samples_rx[i].append(ws[RX_W0 + i])
+                  time.sleep(0.012)
+              base_mut = [float(sorted(col)[7]) for col in samples_mut]
+              base_tx = [float(sorted(col)[3]) for col in samples_tx]
+              base_rx = [float(sorted(col)[3]) for col in samples_rx]
+              return base_mut, base_tx, base_rx
 
 
           def main():
               for _ in range(50):
-                  if os.path.exists(REG_PATH):
+                  if os.path.exists(REG_PATH) and os.path.exists(UINPUT_PATH):
                       break
                   time.sleep(0.1)
 
               reg_fd = os.open(REG_PATH, os.O_RDONLY)
-              info = parse_ic_info(reg_fd)
-              frm_addr = info["frm_addr"]
+              frm_addr = read_frm_addr(reg_fd)
+              u_fd = open_uinput()
 
-              hdr = os.pread(reg_fd, 16, frm_addr)
-              frame_len = struct.unpack_from("<H", hdr, 6)[0]
-              if frame_len < 1200 or frame_len > 4096:
-                  frame_len = 1872
-              nwords = frame_len // 2
-              fmt = f"<{nwords}h"
+              time.sleep(0.2)
+              base_mut, base_tx, base_rx = calibrate_baseline(reg_fd, frm_addr)
 
-              # Baseline over 10 idle frames
-              time.sleep(0.3)
-              acc = [0.0] * nwords
-              for _ in range(10):
-                  raw = os.pread(reg_fd, frame_len, frm_addr)
-                  ws = struct.unpack_from(fmt, raw, 0)
-                  for i in range(nwords):
-                      acc[i] += ws[i]
-                  time.sleep(0.012)
-              base = [v / 10.0 for v in acc]
-
-              # Measure idle noise over 15 frames (skipping 16B header = words 0..7)
-              idle_neg = 0
-              idle_pos = 0
-              for _ in range(15):
-                  raw = os.pread(reg_fd, frame_len, frm_addr)
-                  ws = struct.unpack_from(fmt, raw, 0)
-                  for i in range(8, nwords):
-                      d = base[i] - ws[i]
-                      if d > idle_neg:
-                          idle_neg = int(d)
-                      if -d > idle_pos:
-                          idle_pos = int(-d)
-                  time.sleep(0.010)
-
-              # Identify contiguous ~2000..6000 runs (mutual matrix) and other high runs
-              mut_runs = find_runs(base, 2000, 6000, 10)
-              hi_runs = find_runs(base, 6001, 32767, 8)
-              lo_runs = find_runs(base, 200, 1999, 8)
-
-              out = open(TTY_PATH, "w", buffering=1)
-              header_lines = [
-                  "",
-                  "",
-                  "",
-                  "",
-                  f"=== GT9916K FULL-FRAME CAL (len={frame_len}B, {nwords}w) ===",
-                  (
-                      f"ic: drv={info['drv']} sen={info['sen']} h={info['frm_hlen']} "
-                      f"attr={info['fw_attr']} log={info['fw_log']} mut={info['mut_l']} slf={info['slf_l']}"
-                  ),
-                  f"IDLE_NOISE(w>=8): max_drop={idle_neg} max_rise={idle_pos}",
-                  "MUT(2k..6k): "
-                  + ", ".join(
-                      f"w={a}..{b}(b={2*a}..{2*b+1},n={b-a+1})" for a, b in mut_runs
-                  ),
-                  "LO(200..2k): "
-                  + ", ".join(
-                      f"w={a}..{b}(b={2*a}..{2*b+1},n={b-a+1})" for a, b in lo_runs[:4]
-                  ),
-                  "HI(>6k): "
-                  + ", ".join(
-                      f"w={a}..{b}(b={2*a}..{2*b+1},n={b-a+1})" for a, b in hi_runs[:4]
-                  ),
-              ]
-
-              # Print exact base values around mutual start, around w=659 (byte 1318 = Tx0), and end
-              if mut_runs:
-                  ms, me = max(mut_runs, key=lambda r: r[1] - r[0])
-                  s0 = max(8, ms - 4)
-                  s1 = min(nwords, ms + 8)
-                  e0 = max(8, me - 3)
-                  e1 = min(nwords, me + 10)
-                  header_lines.append(
-                      f"START w[{s0}..{s1-1}]: "
-                      + " ".join(f"{i}:{int(base[i])}" for i in range(s0, s1))
-                  )
-                  header_lines.append(
-                      f"MID   w[655..664]: "
-                      + " ".join(f"{i}:{int(base[i])}" for i in range(655, min(nwords, 665)))
-                  )
-                  header_lines.append(
-                      f"END   w[{e0}..{e1-1}]: "
-                      + " ".join(f"{i}:{int(base[i])}" for i in range(e0, e1))
-                  )
-              else:
-                  ms, me = 13, 658
-                  header_lines.append(
-                      "w[8..25]: " + " ".join(f"{i}:{int(base[i])}" for i in range(8, 26))
-                  )
-
-              header_lines.append("----------------------------------------------------------------------")
-              header_lines.append("TEST: 1)INDEX-CENTER 2)INDEX-TOPLEFT 3)INDEX-BOTRIGHT 4)THUMB-CENTER")
-              header_lines.append("LOG (last 13 touches, drop>=15 or rise>=25):")
-
-              def render(log_lines, live_str, cross_rc):
-                  buf = ["\033[2J\033[H"]
-                  for ln in header_lines:
-                      buf.append(ln[:88] + "\n")
-                  for ln in log_lines[-13:]:
-                      buf.append(ln[:88] + "\n")
-                  buf.append(f"\033[36;1HLIVE: {live_str[:80]}")
-                  if cross_rc is not None:
-                      cr, cc = cross_rc
-                      buf.append(f"\033[{cr};{cc}H+")
-                  out.write("".join(buf))
-                  out.flush()
-
-              log_lines = []
-              render(log_lines, "WAITING FOR TOUCH...", None)
-
+              # Slot state: (tid, x, y, maj, down_x, down_y, dragging)
+              slots = [None] * MAX_SLOTS
+              next_tid = 1
               last_fc = -1
-              in_touch = False
-              best = None
-              touch_idx = 0
-              last_draw = 0.0
-
-              # Confirmed from earlier hardware dump: Tx0=w659 (byte 1318), Rx0=w676 (byte 1352)
-              TX0 = 659
-              RX0 = 676
+              was_down = False
 
               while True:
-                  raw = os.pread(reg_fd, frame_len, frm_addr)
-                  fc = struct.unpack_from("<H", raw, 4)[0]
-                  if fc == last_fc:
-                      time.sleep(0.002)
-                      continue
-                  last_fc = fc
-                  ws = struct.unpack_from(fmt, raw, 0)
-
-                  # Global mutual drop scan across ALL mutual-like words (base 1500..6500) before TX0
-                  top_drop = (0, -1)
-                  drop2 = (0, -1)
-                  for i in range(8, min(TX0, nwords)):
-                      if not (1500 <= base[i] <= 6500):
+                  try:
+                      raw = os.pread(reg_fd, READ_BYTES, frm_addr)
+                      fc = struct.unpack_from("<H", raw, 4)[0]
+                      if fc == last_fc:
+                          time.sleep(0.0015)
                           continue
-                      d = int(base[i] - ws[i])
-                      if d > top_drop[0]:
-                          drop2 = top_drop
-                          top_drop = (d, i)
-                      elif d > drop2[0]:
-                          drop2 = (d, i)
+                      last_fc = fc
+                      ws = struct.unpack_from(FRAME_FMT, raw, 0)
+                  except OSError:
+                      time.sleep(0.015)
+                      continue
 
-                  # Compute 3x3 sum around top_drop with stride=38
-                  sum9 = 0
-                  if top_drop[1] >= 8:
-                      wi = top_drop[1]
-                      for dr in (-1, 0, 1):
-                          for dc in (-1, 0, 1):
-                              idx = wi + dr * 38 + dc
-                              if 8 <= idx < min(TX0, nwords) and 1500 <= base[idx] <= 6500:
-                                  dv = int(base[idx] - ws[idx])
-                                  if dv > 0:
-                                      sum9 += dv
+                  diff = [base_mut[i] - ws[MUT_W0 + i] for i in range(MUT_N)]
+                  tx_rise = [ws[TX_W0 + i] - base_tx[i] for i in range(DRV)]
+                  rx_rise = [ws[RX_W0 + i] - base_rx[i] for i in range(SEN)]
 
-                  # Self-cap rise scan: Tx (w=659..675) and Rx (w=676..713)
-                  best_tx = (0, -1)
-                  best_rx = (0, -1)
-                  for i in range(TX0, min(nwords, TX0 + 17)):
-                      r = int(ws[i] - base[i])
-                      if r > best_tx[0]:
-                          best_tx = (r, i - TX0)
-                  for i in range(RX0, min(nwords, RX0 + 38)):
-                      r = int(ws[i] - base[i])
-                      if r > best_rx[0]:
-                          best_rx = (r, i - RX0)
+                  max_d = max(diff)
+                  max_tx = max(tx_rise)
+                  max_rx = max(rx_rise)
+                  is_holding = any(s is not None for s in slots)
 
-                  active = (top_drop[0] >= 15) or (best_tx[0] >= 25) or (best_rx[0] >= 25)
-
-                  if active:
-                      if not in_touch:
-                          in_touch = True
-                          best = (top_drop[0], sum9, top_drop[1], drop2[1], best_tx, best_rx)
-                      else:
-                          score_new = top_drop[0] + best_tx[0] // 2 + best_rx[0] // 2
-                          score_old = best[0] + best[4][0] // 2 + best[5][0] // 2
-                          if score_new > score_old:
-                              best = (top_drop[0], sum9, top_drop[1], drop2[1], best_tx, best_rx)
+                  if max_d >= (35.0 if is_holding else 55.0):
+                      pts = find_touches(diff, tx_rise, rx_rise, is_holding)
                   else:
-                      if in_touch and best is not None:
-                          touch_idx += 1
-                          pk, s9, wi, w2, btx, brx = best
-                          entry = (
-                              f"#{touch_idx:02d} w={wi:3d}(b={wi*2:4d}) w2={w2:3d} pk={pk:3d} s9={s9:4d} "
-                              f"| Tx={btx[1]:2d}(+{btx[0]:3d}) Rx={brx[1]:2d}(+{brx[0]:3d})"
-                          )
-                          log_lines.append(entry)
-                          render(log_lines, "IDLE (touch lifted)", None)
-                          in_touch = False
-                          best = None
+                      pts = []
 
-                  now = time.monotonic()
-                  if now - last_draw >= 0.08:
-                      last_draw = now
-                      if active:
-                          wi = top_drop[1]
-                          live_str = (
-                              f"w={wi:3d}(b={wi*2:4d}) pk={top_drop[0]:3d} s9={sum9:4d} "
-                              f"Tx={best_tx[1]:2d}(+{best_tx[0]:3d}) Rx={best_rx[1]:2d}(+{best_rx[0]:3d})"
-                          )
-                          cr = None
-                          if best_tx[1] >= 0 and best_rx[1] >= 0:
-                              col = max(1, min(89, int(round(best_tx[1] / 16.0 * 88)) + 1))
-                              row = max(38, min(98, int(round(best_rx[1] / 37.0 * 97)) + 1))
-                              cr = (row, col)
-                          render(log_lines, live_str, cr)
+                  # Slow baseline drift adaptation ONLY when completely quiet (no touch & no noise)
+                  if not pts and max_d < 35.0 and min(diff) > -35.0 and max_tx < 35.0 and max_rx < 35.0:
+                      for i in range(MUT_N):
+                          base_mut[i] = base_mut[i] * 0.992 + ws[MUT_W0 + i] * 0.008
+                      for i in range(DRV):
+                          base_tx[i] = base_tx[i] * 0.992 + ws[TX_W0 + i] * 0.008
+                      for i in range(SEN):
+                          base_rx[i] = base_rx[i] * 0.992 + ws[RX_W0 + i] * 0.008
+
+                  new_slots = [None] * MAX_SLOTS
+                  used_pts = set()
+                  for si, st in enumerate(slots):
+                      if st is None:
+                          continue
+                      tid, ox, oy, _, dx, dy, dragging = st
+                      best_j = -1
+                      best_dist = 360.0
+                      for j, (px, py, maj, _) in enumerate(pts):
+                          if j in used_pts:
+                              continue
+                          d = math.hypot(px - ox, py - oy)
+                          if d < best_dist:
+                              best_dist = d
+                              best_j = j
+                      if best_j >= 0:
+                          used_pts.add(best_j)
+                          px, py, maj, _ = pts[best_j]
+                          if not dragging:
+                              if math.hypot(px - dx, py - dy) < TAP_LOCK_PX:
+                                  px, py = dx, dy
+                              else:
+                                  dragging = True
+                          if dragging:
+                              if best_dist < 12.0:
+                                  alpha = 0.50
+                              elif best_dist < 45.0:
+                                  alpha = 0.50 + 0.45 * ((best_dist - 12.0) / 33.0)
+                              else:
+                                  alpha = 1.0
+                              px = int(round(alpha * px + (1.0 - alpha) * ox))
+                              py = int(round(alpha * py + (1.0 - alpha) * oy))
+                          new_slots[si] = (tid, px, py, maj, dx, dy, dragging)
+
+                  for j, (px, py, maj, _) in enumerate(pts):
+                      if j in used_pts:
+                          continue
+                      for si in range(MAX_SLOTS):
+                          if new_slots[si] is None:
+                              tid = next_tid
+                              next_tid = (next_tid % 65000) + 1
+                              new_slots[si] = (tid, px, py, maj, px, py, False)
+                              break
+
+                  evs = []
+                  first_active = None
+                  for si in range(MAX_SLOTS):
+                      old = slots[si]
+                      new = new_slots[si]
+                      if old is None and new is None:
+                          continue
+                      if old is not None and new is not None and old[1] == new[1] and old[2] == new[2] and abs(old[3] - new[3]) < 8:
+                          if first_active is None:
+                              first_active = (new[1], new[2])
+                          continue
+                      evs.append((EV_ABS, ABS_MT_SLOT, si))
+                      if new is None:
+                          evs.append((EV_ABS, ABS_MT_TRACKING_ID, -1))
                       else:
-                          if top_drop[0] < 12 and best_tx[0] < 15 and best_rx[0] < 15:
-                              for i in range(8, nwords):
-                                  base[i] = base[i] * 0.98 + ws[i] * 0.02
+                          tid, px, py, maj = new[0], new[1], new[2], new[3]
+                          if old is None:
+                              evs.append((EV_ABS, ABS_MT_TRACKING_ID, tid))
+                          evs.append((EV_ABS, ABS_MT_POSITION_X, px))
+                          evs.append((EV_ABS, ABS_MT_POSITION_Y, py))
+                          evs.append((EV_ABS, ABS_MT_TOUCH_MAJOR, maj))
+                          if first_active is None:
+                              first_active = (px, py)
 
-                  time.sleep(0.002)
+                  is_down = any(s is not None for s in new_slots)
+                  if is_down and not was_down:
+                      evs.append((EV_KEY, BTN_TOUCH, 1))
+                  elif not is_down and was_down:
+                      evs.append((EV_KEY, BTN_TOUCH, 0))
+                  if first_active is not None and evs:
+                      evs.append((EV_ABS, ABS_X, first_active[0]))
+                      evs.append((EV_ABS, ABS_Y, first_active[1]))
+
+                  if evs:
+                      evs.append((EV_SYN, SYN_REPORT, 0))
+                      emit_events(u_fd, evs)
+
+                  slots = new_slots
+                  was_down = is_down
+                  time.sleep(0.0015)
 
 
           if __name__ == "__main__":
               main()
           EOF
-          chmod 755 "tail-stage/$REL/libexec/avr-thp-cal.py"
+          chmod 755 "tail-stage/$REL/libexec/avr-thp-touch.py"
 
-          # Launch calibration tool cleanly on tty1 (overrides GUI for this 1-shot cal)
+          # 2. High-priority systemd service starting BEFORE denial.service
           mkdir -p "tail-stage/$REL/systemd/system/multi-user.target.wants"
           cat > "tail-stage/$REL/systemd/system/avr-thp-touch.service" << 'EOF'
           [Unit]
-          Description=Goodix GT9916K Full-Frame Boundary & Sensitivity Calibrator
+          Description=Goodix GT9916K THP 17x38 Fused Multitouch Driver
           After=systemd-udevd.service
+          Before=denial.service
 
           [Service]
           Type=simple
-          ExecStart=/bin/sh -c 'sleep 3; systemctl stop denial.service getty@tty1.service 2>/dev/null || true; pkill -TERM boot-animation 2>/dev/null || true; sleep 1; for v in /sys/class/vtconsole/vtcon*; do echo 1 > "$v/bind" 2>/dev/null || true; done; exec /usr/bin/python3 -u /usr/lib/modules/$(uname -r)/libexec/avr-thp-cal.py'
+          Nice=-10
+          ExecStart=/bin/sh -c 'exec /usr/bin/python3 -u /usr/lib/modules/$(uname -r)/libexec/avr-thp-touch.py'
           Restart=always
-          RestartSec=2
+          RestartSec=1
 
           [Install]
           WantedBy=multi-user.target
           EOF
           ln -sf ../avr-thp-touch.service "tail-stage/$REL/systemd/system/multi-user.target.wants/avr-thp-touch.service"
 
-          # Keep avr-diag.sh idle so it does not overwrite tty1
+          # 3. Silent fallback-only avr-diag.sh so Denial OS GUI stays on screen
           cat > "tail-stage/$REL/libexec/avr-diag.sh" << 'EOF'
           #!/bin/sh
-          exit 0
+          sleep 25
+          pgrep -x deniald >/dev/null 2>&1 && exit 0
+          pkill -TERM boot-animation 2>/dev/null || true
+          systemctl stop getty@tty1.service 2>/dev/null || true
+          sleep 2
+          for v in /sys/class/vtconsole/vtcon*; do
+            echo 1 > "$v/bind" 2>/dev/null || true
+          done
+          {
+            printf '\033[2J\033[H'
+            echo "=== DENIALD FALLBACK DIAG ==="
+            journalctl -u avr-thp-touch.service -n 15 --no-pager -o cat 2>&1
+            journalctl -u denial.service -n 20 --no-pager -o cat 2>&1
+          } > /dev/tty1 2>&1
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
 
