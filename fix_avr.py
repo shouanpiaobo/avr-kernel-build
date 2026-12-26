@@ -32,6 +32,10 @@ SOCINFO_C = ROOT / "drivers/soc/qcom/socinfo.c"
 RPMHPD_C = ROOT / "drivers/pmdomain/qcom/rpmhpd.c"
 PINCTRL_C = ROOT / "drivers/pinctrl/qcom/pinctrl-alor.c"
 GOODIX_C = ROOT / "drivers/input/touchscreen/goodix_berlin_core.c"
+PANEL_DIR = ROOT / "drivers/gpu/drm/panel"
+PANEL_BOE_C = PANEL_DIR / "panel-boe-ili97701a.c"
+PANEL_KCONFIG = PANEL_DIR / "Kconfig"
+PANEL_MAKEFILE = PANEL_DIR / "Makefile"
 CFG = ROOT / "arch/arm64/configs/alor.config"
 DEV_CFG = ROOT / "devices/avr/kernel.config"
 
@@ -139,6 +143,27 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\tfunction = "gpio";
 \t\tdrive-strength = <8>;
 \t\tbias-disable;
+\t};
+
+\tsde_dsi_active: sde-dsi-active-state {
+\t\tpins = "gpio146";
+\t\tfunction = "gpio";
+\t\tdrive-strength = <8>;
+\t\tbias-disable;
+\t};
+
+\tsde_dsi_suspend: sde-dsi-suspend-state {
+\t\tpins = "gpio146";
+\t\tfunction = "gpio";
+\t\tdrive-strength = <2>;
+\t\tbias-pull-down;
+\t};
+
+\tsde_te_active: sde-te-active-state {
+\t\tpins = "gpio86";
+\t\tfunction = "mdp_vsync";
+\t\tdrive-strength = <2>;
+\t\tbias-pull-down;
 \t};
 };
 
@@ -281,7 +306,7 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t};
 };
 
-/* Stage 5: RPMh VRM regulators for Goodix GT9916 touchscreen (PM8550 B_E0 LDO4 1.8V & LDO14 3.2V) */
+/* Stage 5: RPMh VRM regulators for Goodix GT9916 touch + BOE ILI97701A DSI1 display */
 &apps_rsc {
 \tregulators-0 {
 \t\tcompatible = "qcom,pm8550-rpmh-regulators";
@@ -294,10 +319,55 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\t\tregulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 \t\t};
 
+\t\tvreg_l10b_1p8: ldo10 {
+\t\t\tregulator-name = "vreg_l10b_1p8";
+\t\t\tregulator-min-microvolt = <1800000>;
+\t\t\tregulator-max-microvolt = <1856000>;
+\t\t\tregulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+\t\t};
+
+\t\tvreg_l11b_1p06: ldo11 {
+\t\t\tregulator-name = "vreg_l11b_1p06";
+\t\t\tregulator-min-microvolt = <1056000>;
+\t\t\tregulator-max-microvolt = <1064000>;
+\t\t\tregulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+\t\t};
+
+\t\tvreg_l13b_3p0: ldo13 {
+\t\t\tregulator-name = "vreg_l13b_3p0";
+\t\t\tregulator-min-microvolt = <3000000>;
+\t\t\tregulator-max-microvolt = <3000000>;
+\t\t\tregulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+\t\t};
+
 \t\tvreg_l14b_3p2: ldo14 {
 \t\t\tregulator-name = "vreg_l14b_3p2";
 \t\t\tregulator-min-microvolt = <3200000>;
 \t\t\tregulator-max-microvolt = <3200000>;
+\t\t\tregulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+\t\t};
+\t};
+
+\tregulators-1 {
+\t\tcompatible = "qcom,pm8550ve-rpmh-regulators";
+\t\tqcom,pmic-id = "F_E0";
+
+\t\tvreg_l2f_1p2: ldo2 {
+\t\t\tregulator-name = "vreg_l2f_1p2";
+\t\t\tregulator-min-microvolt = <1200000>;
+\t\t\tregulator-max-microvolt = <1200000>;
+\t\t\tregulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+\t\t};
+\t};
+
+\tregulators-2 {
+\t\tcompatible = "qcom,pm8550ve-rpmh-regulators";
+\t\tqcom,pmic-id = "I_E0";
+
+\t\tvreg_l2i_0p88: ldo2 {
+\t\t\tregulator-name = "vreg_l2i_0p88";
+\t\t\tregulator-min-microvolt = <880000>;
+\t\t\tregulator-max-microvolt = <880000>;
 \t\t\tregulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 \t\t};
 \t};
@@ -885,6 +955,260 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\t\t};
 \t\t};
 \t};
+
+\t/* Stage 5: Native Kaanapali/Molokai MDSS + DPU + DSI1 + BOE ILI97701A 1440x3168 DSC panel */
+\tmdss: display-subsystem@9800000 {
+\t\tcompatible = "qcom,kaanapali-mdss";
+\t\treg = <0x0 0x09800000 0x0 0x1000>;
+\t\treg-names = "mdss";
+
+\t\tinterrupts = <GIC_SPI 83 IRQ_TYPE_LEVEL_HIGH>;
+
+\t\tclocks = <&dispcc DISP_CC_MDSS_AHB_CLK>,
+\t\t\t <&gcc GCC_DISP_HF_AXI_CLK>,
+\t\t\t <&dispcc DISP_CC_MDSS_MDP_CLK>,
+\t\t\t <&dispcc DISP_CC_MDSS_AHB_SWI_CLK>;
+\t\tresets = <&dispcc DISP_CC_MDSS_CORE_BCR>;
+
+\t\tpower-domains = <&dispcc DISP_CC_MDSS_CORE_GDSC>;
+
+\t\tiommus = <&apps_smmu 0x800 0x2>;
+
+\t\tinterrupt-controller;
+\t\t#interrupt-cells = <1>;
+
+\t\t#address-cells = <2>;
+\t\t#size-cells = <2>;
+\t\tranges;
+
+\t\tstatus = "okay";
+
+\t\tmdss_mdp: display-controller@9801000 {
+\t\t\tcompatible = "qcom,kaanapali-dpu";
+\t\t\treg = <0x0 0x09801000 0x0 0x1c8000>,
+\t\t\t      <0x0 0x09b16000 0x0 0x3000>;
+\t\t\treg-names = "mdp",
+\t\t\t\t    "vbif";
+
+\t\t\tinterrupts-extended = <&mdss 0>;
+
+\t\t\tclocks = <&gcc GCC_DISP_HF_AXI_CLK>,
+\t\t\t\t <&dispcc DISP_CC_MDSS_AHB_CLK>,
+\t\t\t\t <&dispcc DISP_CC_MDSS_MDP_LUT_CLK>,
+\t\t\t\t <&dispcc DISP_CC_MDSS_MDP_CLK>,
+\t\t\t\t <&dispcc DISP_CC_MDSS_VSYNC_CLK>;
+\t\t\tclock-names = "nrt_bus",
+\t\t\t\t      "iface",
+\t\t\t\t      "lut",
+\t\t\t\t      "core",
+\t\t\t\t      "vsync";
+
+\t\t\tassigned-clocks = <&dispcc DISP_CC_MDSS_VSYNC_CLK>;
+\t\t\tassigned-clock-rates = <19200000>;
+
+\t\t\toperating-points-v2 = <&mdp_opp_table>;
+
+\t\t\tpower-domains = <&rpmhpd RPMHPD_MMCX>;
+
+\t\t\tports {
+\t\t\t\t#address-cells = <1>;
+\t\t\t\t#size-cells = <0>;
+
+\t\t\t\tport@1 {
+\t\t\t\t\treg = <1>;
+
+\t\t\t\t\tdpu_intf2_out: endpoint {
+\t\t\t\t\t\tremote-endpoint = <&mdss_dsi1_in>;
+\t\t\t\t\t};
+\t\t\t\t};
+\t\t\t};
+
+\t\t\tmdp_opp_table: opp-table {
+\t\t\t\tcompatible = "operating-points-v2";
+
+\t\t\t\topp-156000000 {
+\t\t\t\t\topp-hz = /bits/ 64 <156000000>;
+\t\t\t\t\trequired-opps = <&rpmhpd_opp_low_svs_d1>;
+\t\t\t\t};
+
+\t\t\t\topp-207000000 {
+\t\t\t\t\topp-hz = /bits/ 64 <207000000>;
+\t\t\t\t\trequired-opps = <&rpmhpd_opp_low_svs>;
+\t\t\t\t};
+
+\t\t\t\topp-337000000 {
+\t\t\t\t\topp-hz = /bits/ 64 <337000000>;
+\t\t\t\t\trequired-opps = <&rpmhpd_opp_svs>;
+\t\t\t\t};
+
+\t\t\t\topp-417000000 {
+\t\t\t\t\topp-hz = /bits/ 64 <417000000>;
+\t\t\t\t\trequired-opps = <&rpmhpd_opp_svs_l1>;
+\t\t\t\t};
+
+\t\t\t\topp-532000000 {
+\t\t\t\t\topp-hz = /bits/ 64 <532000000>;
+\t\t\t\t\trequired-opps = <&rpmhpd_opp_nom>;
+\t\t\t\t};
+\t\t\t};
+\t\t};
+
+\t\tmdss_dsi1: dsi@9ac3000 {
+\t\t\tcompatible = "qcom,kaanapali-dsi-ctrl", "qcom,mdss-dsi-ctrl";
+\t\t\treg = <0x0 0x09ac3000 0x0 0x1000>;
+\t\t\treg-names = "dsi_ctrl";
+
+\t\t\tinterrupts-extended = <&mdss 5>;
+
+\t\t\tclocks = <&dispcc DISP_CC_MDSS_BYTE1_CLK>,
+\t\t\t\t <&dispcc DISP_CC_MDSS_BYTE1_INTF_CLK>,
+\t\t\t\t <&dispcc DISP_CC_MDSS_PCLK1_CLK>,
+\t\t\t\t <&dispcc DISP_CC_MDSS_ESC1_CLK>,
+\t\t\t\t <&dispcc DISP_CC_MDSS_AHB_CLK>,
+\t\t\t\t <&gcc GCC_DISP_HF_AXI_CLK>,
+\t\t\t\t <&mdss_dsi1_phy DSI_PIXEL_PLL_CLK>,
+\t\t\t\t <&mdss_dsi1_phy DSI_BYTE_PLL_CLK>,
+\t\t\t\t <&dispcc DISP_CC_ESYNC1_CLK>,
+\t\t\t\t <&dispcc DISP_CC_OSC_CLK>,
+\t\t\t\t <&dispcc DISP_CC_MDSS_BYTE1_CLK_SRC>,
+\t\t\t\t <&dispcc DISP_CC_MDSS_PCLK1_CLK_SRC>;
+\t\t\tclock-names = "byte",
+\t\t\t\t      "byte_intf",
+\t\t\t\t      "pixel",
+\t\t\t\t      "core",
+\t\t\t\t      "iface",
+\t\t\t\t      "bus",
+\t\t\t\t      "dsi_pll_pixel",
+\t\t\t\t      "dsi_pll_byte",
+\t\t\t\t      "esync",
+\t\t\t\t      "osc",
+\t\t\t\t      "byte_src",
+\t\t\t\t      "pixel_src";
+
+\t\t\toperating-points-v2 = <&mdss_dsi_opp_table>;
+
+\t\t\tpower-domains = <&rpmhpd RPMHPD_MMCX>;
+
+\t\t\tphys = <&mdss_dsi1_phy>;
+\t\t\tphy-names = "dsi";
+
+\t\t\tvdda-supply = <&vreg_l2f_1p2>;
+
+\t\t\t#address-cells = <1>;
+\t\t\t#size-cells = <0>;
+
+\t\t\tstatus = "okay";
+
+\t\t\tpanel@0 {
+\t\t\t\tcompatible = "boe,ili97701a";
+\t\t\t\treg = <0>;
+
+\t\t\t\treset-gpios = <&tlmm 146 GPIO_ACTIVE_LOW>;
+
+\t\t\t\tvddio-supply = <&vreg_l10b_1p8>;
+\t\t\t\tvdd-supply = <&vreg_l11b_1p06>;
+\t\t\t\tvci-supply = <&vreg_l13b_3p0>;
+
+\t\t\t\tpinctrl-names = "default", "sleep";
+\t\t\t\tpinctrl-0 = <&sde_dsi_active>, <&sde_te_active>;
+\t\t\t\tpinctrl-1 = <&sde_dsi_suspend>;
+
+\t\t\t\tport {
+\t\t\t\t\tpanel0_in: endpoint {
+\t\t\t\t\t\tremote-endpoint = <&mdss_dsi1_out>;
+\t\t\t\t\t};
+\t\t\t\t};
+\t\t\t};
+
+\t\t\tports {
+\t\t\t\t#address-cells = <1>;
+\t\t\t\t#size-cells = <0>;
+
+\t\t\t\tport@0 {
+\t\t\t\t\treg = <0>;
+
+\t\t\t\t\tmdss_dsi1_in: endpoint {
+\t\t\t\t\t\tremote-endpoint = <&dpu_intf2_out>;
+\t\t\t\t\t};
+\t\t\t\t};
+
+\t\t\t\tport@1 {
+\t\t\t\t\treg = <1>;
+
+\t\t\t\t\tmdss_dsi1_out: endpoint {
+\t\t\t\t\t\tremote-endpoint = <&panel0_in>;
+\t\t\t\t\t\tdata-lanes = <0 1 2 3>;
+\t\t\t\t\t};
+\t\t\t\t};
+\t\t\t};
+
+\t\t\tmdss_dsi_opp_table: opp-table {
+\t\t\t\tcompatible = "operating-points-v2";
+
+\t\t\t\topp-187500000 {
+\t\t\t\t\topp-hz = /bits/ 64 <187500000>;
+\t\t\t\t\trequired-opps = <&rpmhpd_opp_low_svs_d1>;
+\t\t\t\t};
+
+\t\t\t\topp-250000000 {
+\t\t\t\t\topp-hz = /bits/ 64 <250000000>;
+\t\t\t\t\trequired-opps = <&rpmhpd_opp_low_svs>;
+\t\t\t\t};
+
+\t\t\t\topp-312500000 {
+\t\t\t\t\topp-hz = /bits/ 64 <312500000>;
+\t\t\t\t\trequired-opps = <&rpmhpd_opp_svs>;
+\t\t\t\t};
+
+\t\t\t\topp-358000000 {
+\t\t\t\t\topp-hz = /bits/ 64 <358000000>;
+\t\t\t\t\trequired-opps = <&rpmhpd_opp_svs_l1>;
+\t\t\t\t};
+\t\t\t};
+\t\t};
+
+\t\tmdss_dsi1_phy: phy@9ac4000 {
+\t\t\tcompatible = "qcom,kaanapali-dsi-phy-3nm";
+\t\t\treg = <0x0 0x09ac4000 0x0 0x1cc>,
+\t\t\t      <0x0 0x09ac4200 0x0 0x280>,
+\t\t\t      <0x0 0x09ac4500 0x0 0x400>;
+\t\t\treg-names = "dsi_phy",
+\t\t\t\t    "dsi_phy_lane",
+\t\t\t\t    "dsi_pll";
+
+\t\t\tclocks = <&dispcc DISP_CC_MDSS_AHB_CLK>,
+\t\t\t\t <&bi_tcxo_div2>;
+\t\t\tclock-names = "iface",
+\t\t\t\t      "ref";
+
+\t\t\tvdds-supply = <&vreg_l2i_0p88>;
+
+\t\t\t#clock-cells = <1>;
+\t\t\t#phy-cells = <0>;
+
+\t\t\tstatus = "okay";
+\t\t};
+\t};
+};
+
+&dispcc {
+\tclocks = <&bi_tcxo_div2>,
+\t\t <&bi_tcxo_div2>,
+\t\t <0>,
+\t\t <&sleep_clk>,
+\t\t <0>,
+\t\t <0>,
+\t\t <0>,
+\t\t <0>,
+\t\t <0>,
+\t\t <0>,
+\t\t <0>,
+\t\t <0>,
+\t\t <0>,
+\t\t <0>,
+\t\t <&mdss_dsi1_phy DSI_BYTE_PLL_CLK>,
+\t\t <&mdss_dsi1_phy DSI_PIXEL_PLL_CLK>;
+\t/delete-property/ clock-names;
 };"""
 
 replace_once(DTS, OLD_BASE, NEW_BASE, "alor-avr-base.dts Stage 1+2+3+4 fixes")
@@ -1097,13 +1421,63 @@ NEW_RSC = """\tapps_rsc: apps_rsc_drv2: rsc@18900000 {
 
 replace_once(DTSI, OLD_RSC, NEW_RSC, "alor.dtsi mainline apps_rsc + rpmhcc + rpmhpd")
 
-# 4b. Add rpmhpd header, mainline LLCC, and mainline gxclkctl in alor.dtsi
+# 4b. Add rpmhpd/dispcc/dsi-phy headers, mainline LLCC, gxclkctl, and dispcc in alor.dtsi
 OLD_DTSI_INC = """#include <dt-bindings/clock/qcom,aop-qmp.h>"""
 
 NEW_DTSI_INC = """#include <dt-bindings/clock/qcom,aop-qmp.h>
-#include <dt-bindings/power/qcom,rpmhpd.h>"""
+#include <dt-bindings/power/qcom,rpmhpd.h>
+#include <dt-bindings/clock/qcom,dsi-phy-28nm.h>"""
 
-replace_once(DTSI, OLD_DTSI_INC, NEW_DTSI_INC, "alor.dtsi include qcom,rpmhpd.h")
+replace_once(DTSI, OLD_DTSI_INC, NEW_DTSI_INC, "alor.dtsi include qcom,rpmhpd.h and dsi-phy")
+
+OLD_DISPCC_INC = """#include <dt-bindings/clock/qcom,dispcc-canoe.h>"""
+NEW_DISPCC_INC = """#include <dt-bindings/clock/qcom,kaanapali-dispcc.h>"""
+replace_once(DTSI, OLD_DISPCC_INC, NEW_DISPCC_INC, "alor.dtsi switch to mainline kaanapali dispcc header")
+
+OLD_DISPCC_NODE = """\tdispcc: clock-controller@9ba2000 {
+\t\tcompatible = "qcom,alor-dispcc", "syscon";
+\t\treg = <0x0 0x9ba2000 0x0 0x20000>;
+\t\treg-name = "cc_base";
+\t\tvdd_mm-supply = <&VDD_MM_LEVEL>;
+\t\tvdd_mx-supply = <&VDD_MX_LEVEL>;
+\t\tclocks = <&rpmhcc RPMH_CXO_CLK>,
+\t\t\t <&rpmhcc RPMH_CXO_CLK_A>,
+\t\t\t <&sleep_clk>,
+\t\t\t <&gcc GCC_DISP_AHB_CLK>;
+\t\tclock-names = "bi_tcxo",
+\t\t\t      "bi_tcxo_ao",
+\t\t\t      "sleep_clk",
+\t\t\t      "iface";
+\t\tqcom,disp_crm-crmc = <&dispcc_crm>;
+\t\t#clock-cells = <1>;
+\t\t#power-domain-cells = <1>;
+\t\t#reset-cells = <1>;
+
+\t\tdispcc_mx: clock-controller@9ba4000 {
+\t\t\tcompatible = "qcom,canoe-dispcc_mx";
+\t\t\tclocks = <&rpmhcc RPMH_CXO_CLK>,
+\t\t\t\t <&sleep_clk>;
+\t\t\tclock-names = "bi_tcxo",
+\t\t\t\t      "sleep_clk";
+\t\t\t#clock-cells = <1>;
+\t\t};
+\t};"""
+
+NEW_DISPCC_NODE = """\tdispcc: clock-controller@9ba2000 {
+\t\tcompatible = "qcom,kaanapali-dispcc";
+\t\treg = <0x0 0x09ba2000 0x0 0x20000>;
+\t\tclocks = <&rpmhcc RPMH_CXO_CLK>,
+\t\t\t <&rpmhcc RPMH_CXO_CLK_A>,
+\t\t\t <0>,
+\t\t\t <&sleep_clk>;
+\t\tpower-domains = <&rpmhpd RPMHPD_MMCX>;
+\t\trequired-opps = <&rpmhpd_opp_low_svs>;
+\t\t#clock-cells = <1>;
+\t\t#power-domain-cells = <1>;
+\t\t#reset-cells = <1>;
+\t};"""
+
+replace_once(DTSI, OLD_DISPCC_NODE, NEW_DISPCC_NODE, "alor.dtsi mainline kaanapali dispcc")
 
 OLD_LLCC = """\tcache-controller@31800000 {
 \t\tcompatible = "qcom,alor-llcc";
@@ -1572,6 +1946,7 @@ NEW_GOODIX_STRUCT = """\t/* Runtime parameters extracted from IC_INFO buffer  */
 \t\tbool active;
 \t\tint x, y, maj;
 \t\tint down_x, down_y;
+\t\tint peak_v, max_peak;
 \t\tbool dragging;
 \t\tu8 miss;
 \t} thp_slots[5];
@@ -1628,7 +2003,7 @@ NEW_GOODIX_IRQ = """#define GOODIX_THP_DRV\t\t17
 #define GOODIX_THP_CAL_FRAMES\t11
 #define GOODIX_THP_MAX_SLOTS\t5
 #define GOODIX_THP_WEIGHT_FLOOR\t16
-#define GOODIX_THP_TAP_LOCK_SQ\t(26 * 26)
+#define GOODIX_THP_TAP_LOCK_SQ\t(42 * 42)
 #define GOODIX_THP_MISS_REL\t2
 #define GOODIX_THP_REBOUND_NS\t(60LL * NSEC_PER_MSEC)
 #define GOODIX_THP_REBOUND_SQ\t(160 * 160)
@@ -1910,15 +2285,15 @@ static void goodix_berlin_thp_irq(struct goodix_berlin_core *cd)
 \t\t\t\t\tcontinue;
 \t\t\t\tdx = px - cd->thp_slots[si].x;
 \t\t\t\tdy = py - cd->thp_slots[si].y;
-\t\t\t\tif (dx * dx + dy * dy < 220LL * 220LL) {
+\t\t\t\tif (dx * dx + dy * dy < 110LL * 110LL) {
 \t\t\t\t\tnear_active = true;
 \t\t\t\t\tbreak;
 \t\t\t\t}
 \t\t\t}
 
 \t\t\tif (near_active) {
-\t\t\t\tok = (v >= 35 && sum9 >= 85 && (tx_loc >= 20 || rx_loc >= 20)) ||
-\t\t\t\t     (v >= 130 && sum9 >= 300 && (tx_loc >= 15 || rx_loc >= 15));
+\t\t\t\tok = (v >= 55 && sum9 >= 130 && (tx_loc >= 25 || rx_loc >= 25)) ||
+\t\t\t\t     (v >= 140 && sum9 >= 320 && (tx_loc >= 18 || rx_loc >= 18));
 \t\t\t} else {
 \t\t\t\tbool strong_new = v >= 180 && sum9 >= 450 &&
 \t\t\t\t\t\t  tx_loc >= 45 && rx_loc >= 35;
@@ -1997,10 +2372,17 @@ static void goodix_berlin_thp_irq(struct goodix_berlin_core *cd)
 \t/* Update existing slots */
 \tfor (si = 0; si < GOODIX_THP_MAX_SLOTS; si++) {
 \t\tint best_j = -1;
-\t\ts64 best_dsq = 360LL * 360LL;
+\t\ts64 best_dsq;
 
 \t\tif (!cd->thp_slots[si].active)
 \t\t\tcontinue;
+\t\tif (cd->thp_slots[si].miss > 0)
+\t\t\tbest_dsq = 80LL * 80LL;
+\t\telse if (!cd->thp_slots[si].dragging)
+\t\t\tbest_dsq = 120LL * 120LL;
+\t\telse
+\t\t\tbest_dsq = 220LL * 220LL;
+
 \t\tfor (j = 0; j < pt_cnt; j++) {
 \t\t\ts64 dx, dy, dsq;
 
@@ -2017,30 +2399,43 @@ static void goodix_berlin_thp_irq(struct goodix_berlin_core *cd)
 \t\tif (best_j >= 0) {
 \t\t\tint px = pts[best_j].px;
 \t\t\tint py = pts[best_j].py;
+\t\t\tint pv = pts[best_j].peak_v;
+\t\t\tbool lifting = (pv * 100 < cd->thp_slots[si].peak_v * 55) ||
+\t\t\t\t       (pv * 100 < cd->thp_slots[si].max_peak * 40);
 
 \t\t\tused_pts[best_j] = true;
-\t\t\tif (!cd->thp_slots[si].dragging) {
-\t\t\t\ts64 dx = px - cd->thp_slots[si].down_x;
-\t\t\t\ts64 dy = py - cd->thp_slots[si].down_y;
+\t\t\tif (pv > cd->thp_slots[si].max_peak)
+\t\t\t\tcd->thp_slots[si].max_peak = pv;
+\t\t\tcd->thp_slots[si].peak_v = pv;
 
-\t\t\t\tif (dx * dx + dy * dy < GOODIX_THP_TAP_LOCK_SQ) {
-\t\t\t\t\tpx = cd->thp_slots[si].down_x;
-\t\t\t\t\tpy = cd->thp_slots[si].down_y;
-\t\t\t\t} else {
-\t\t\t\t\tcd->thp_slots[si].dragging = true;
+\t\t\tif (lifting) {
+\t\t\t\t/* Freeze coordinate during rapid lift-off collapse to prevent flings */
+\t\t\t\tpx = cd->thp_slots[si].x;
+\t\t\t\tpy = cd->thp_slots[si].y;
+\t\t\t} else {
+\t\t\t\tif (!cd->thp_slots[si].dragging) {
+\t\t\t\t\ts64 dx = px - cd->thp_slots[si].down_x;
+\t\t\t\t\ts64 dy = py - cd->thp_slots[si].down_y;
+
+\t\t\t\t\tif (dx * dx + dy * dy < GOODIX_THP_TAP_LOCK_SQ) {
+\t\t\t\t\t\tpx = cd->thp_slots[si].down_x;
+\t\t\t\t\t\tpy = cd->thp_slots[si].down_y;
+\t\t\t\t\t} else {
+\t\t\t\t\t\tcd->thp_slots[si].dragging = true;
+\t\t\t\t\t}
 \t\t\t\t}
-\t\t\t}
-\t\t\tif (cd->thp_slots[si].dragging) {
-\t\t\t\tint alpha;
+\t\t\t\tif (cd->thp_slots[si].dragging) {
+\t\t\t\t\tint alpha;
 
-\t\t\t\tif (best_dsq < 100)
-\t\t\t\t\talpha = 65;
-\t\t\t\telse if (best_dsq < 1225)
-\t\t\t\t\talpha = 65 + (int)(((int)int_sqrt((unsigned long)best_dsq) - 10) * 35 / 25);
-\t\t\t\telse
-\t\t\t\t\talpha = 100;
-\t\t\t\tpx = (alpha * px + (100 - alpha) * cd->thp_slots[si].x + 50) / 100;
-\t\t\t\tpy = (alpha * py + (100 - alpha) * cd->thp_slots[si].y + 50) / 100;
+\t\t\t\t\tif (best_dsq < 100)
+\t\t\t\t\t\talpha = 65;
+\t\t\t\t\telse if (best_dsq < 1225)
+\t\t\t\t\t\talpha = 65 + (int)(((int)int_sqrt((unsigned long)best_dsq) - 10) * 35 / 25);
+\t\t\t\t\telse
+\t\t\t\t\t\talpha = 100;
+\t\t\t\t\tpx = (alpha * px + (100 - alpha) * cd->thp_slots[si].x + 50) / 100;
+\t\t\t\t\tpy = (alpha * py + (100 - alpha) * cd->thp_slots[si].y + 50) / 100;
+\t\t\t\t}
 \t\t\t}
 \t\t\tcd->thp_slots[si].x = px;
 \t\t\tcd->thp_slots[si].y = py;
@@ -2087,6 +2482,8 @@ static void goodix_berlin_thp_irq(struct goodix_berlin_core *cd)
 \t\t\t\tcd->thp_slots[si].down_x = pts[j].px;
 \t\t\t\tcd->thp_slots[si].down_y = pts[j].py;
 \t\t\t\tcd->thp_slots[si].maj = pts[j].maj;
+\t\t\t\tcd->thp_slots[si].peak_v = pts[j].peak_v;
+\t\t\t\tcd->thp_slots[si].max_peak = pts[j].peak_v;
 \t\t\t\tcd->thp_slots[si].dragging = false;
 \t\t\t\tcd->thp_slots[si].miss = 0;
 \t\t\t\tbreak;
@@ -2155,11 +2552,38 @@ NEW_GOODIX_WAKE = """\tdisable_irq(cd->irq);
 
 replace_once(GOODIX_C, OLD_GOODIX_WAKE, NEW_GOODIX_WAKE, "goodix_berlin_core.c reset THP state on wake")
 
-# 6. Enable built-in TCSR + GPUCC/GXCLKCTL clock controllers in alor.config
+# 5ab. Install BOE ILI97701A 1440x3168 DSC DSI panel driver
+PANEL_BOE_SRC = '// SPDX-License-Identifier: GPL-2.0-only\n/*\n * BOE ILI97701A 6.82" 1440x3168 10-bpc DSC 1.1 AMOLED DSI command-mode panel\n * (Lenovo Legion Y70 2026 / avr / XT2611-1)\n */\n\n#include <linux/backlight.h>\n#include <linux/delay.h>\n#include <linux/device.h>\n#include <linux/gpio/consumer.h>\n#include <linux/mod_devicetable.h>\n#include <linux/module.h>\n#include <linux/regulator/consumer.h>\n\n#include <drm/display/drm_dsc.h>\n#include <drm/display/drm_dsc_helper.h>\n#include <drm/drm_connector.h>\n#include <drm/drm_crtc.h>\n#include <drm/drm_mipi_dsi.h>\n#include <drm/drm_modes.h>\n#include <drm/drm_panel.h>\n#include <video/mipi_display.h>\n\n#define ILI97701A_MAX_BRIGHTNESS\t16180\n#define ILI97701A_DEFAULT_BRIGHTNESS\t7001\n\nstatic const struct regulator_bulk_data boe_ili97701a_supplies[] = {\n\t{ .supply = "vddio" },\n\t{ .supply = "vdd" },\n\t{ .supply = "vci" },\n};\n\nenum { VDDIO, VDD, VCI };\n\n/*\n * 1440x3168, htotal=1488 (hfp=16, hpw=16, hbp=16).\n * With RGB101010 + 8 bpp DSC 1.1 across 4 lanes:\n *   new_hdisplay = 1440 * 8 / 30 = 384, new_htotal = 432\n *   bitclk = 432 * vtotal * fps * 30 / 4 = 1,234,051,200 Hz (~1.234 GHz stock)\n * Both 120 Hz (vtotal=3174) and 60 Hz (vtotal=6348) share the same DSI link rate.\n */\n#define ILI97701A_MODE(_fps, _vtotal) {\t\t\t\t\t\\\n\t.clock = (1440 + 16 + 16 + 16) * (_vtotal) * (_fps) / 1000,\t\\\n\t.hdisplay = 1440,\t\t\t\t\t\t\\\n\t.hsync_start = 1440 + 16,\t\t\t\t\t\\\n\t.hsync_end = 1440 + 16 + 16,\t\t\t\t\t\\\n\t.htotal = 1440 + 16 + 16 + 16,\t\t\t\t\t\\\n\t.vdisplay = 3168,\t\t\t\t\t\t\\\n\t.vsync_start = (_vtotal) - 2 - 2,\t\t\t\t\\\n\t.vsync_end = (_vtotal) - 2,\t\t\t\t\t\\\n\t.vtotal = (_vtotal),\t\t\t\t\t\t\\\n\t.width_mm = 72,\t\t\t\t\t\t\t\\\n\t.height_mm = 157,\t\t\t\t\t\t\\\n\t.type = DRM_MODE_TYPE_DRIVER,\t\t\t\t\t\\\n}\n\nstruct boe_ili97701a_rate {\n\tstruct drm_display_mode mode;\n\tu8 rate_arg;\n};\n\nstatic const struct boe_ili97701a_rate boe_ili97701a_rates[] = {\n\t{ ILI97701A_MODE(120, 3174), 0x00 },\n\t{ ILI97701A_MODE(60, 6348), 0x01 },\n};\n\nstruct boe_ili97701a {\n\tstruct drm_panel panel;\n\tstruct mipi_dsi_device *dsi;\n\tstruct drm_connector *connector;\n\tstruct drm_dsc_config dsc;\n\tstruct regulator_bulk_data *supplies;\n\tstruct gpio_desc *reset_gpio;\n\tbool powered;\n};\n\nstatic inline struct boe_ili97701a *to_boe_ili97701a(struct drm_panel *panel)\n{\n\treturn container_of(panel, struct boe_ili97701a, panel);\n}\n\nstatic int boe_ili97701a_power_on(struct boe_ili97701a *ctx)\n{\n\tint ret;\n\n\tif (ctx->powered)\n\t\treturn 0;\n\n\tret = regulator_enable(ctx->supplies[VDDIO].consumer);\n\tif (ret)\n\t\treturn ret;\n\tusleep_range(1000, 2000);\n\n\tret = regulator_enable(ctx->supplies[VDD].consumer);\n\tif (ret)\n\t\tgoto err_vddio;\n\tusleep_range(1000, 2000);\n\n\tret = regulator_enable(ctx->supplies[VCI].consumer);\n\tif (ret)\n\t\tgoto err_vdd;\n\n\tctx->powered = true;\n\treturn 0;\n\nerr_vdd:\n\tregulator_disable(ctx->supplies[VDD].consumer);\nerr_vddio:\n\tregulator_disable(ctx->supplies[VDDIO].consumer);\n\treturn ret;\n}\n\nstatic void boe_ili97701a_power_off(struct boe_ili97701a *ctx)\n{\n\tif (!ctx->powered)\n\t\treturn;\n\n\tusleep_range(1000, 2000);\n\tregulator_disable(ctx->supplies[VCI].consumer);\n\tusleep_range(1000, 2000);\n\tregulator_disable(ctx->supplies[VDD].consumer);\n\tusleep_range(1000, 2000);\n\tregulator_disable(ctx->supplies[VDDIO].consumer);\n\tctx->powered = false;\n}\n\nstatic void boe_ili97701a_reset(struct boe_ili97701a *ctx)\n{\n\t/* Stock reset sequence: <0 3 1 1 0 1 1 20> (GPIO_ACTIVE_LOW) */\n\tgpiod_set_value_cansleep(ctx->reset_gpio, 1);\n\tusleep_range(3000, 4000);\n\tgpiod_set_value_cansleep(ctx->reset_gpio, 0);\n\tusleep_range(1000, 2000);\n\tgpiod_set_value_cansleep(ctx->reset_gpio, 1);\n\tusleep_range(1000, 2000);\n\tgpiod_set_value_cansleep(ctx->reset_gpio, 0);\n\tmsleep(20);\n}\n\nstatic const struct boe_ili97701a_rate *\nboe_ili97701a_get_rate(struct boe_ili97701a *ctx)\n{\n\tconst struct drm_connector_state *conn_state;\n\tconst struct drm_display_mode *mode;\n\tunsigned int i;\n\n\tif (!ctx->connector)\n\t\treturn &boe_ili97701a_rates[0];\n\n\tconn_state = ctx->connector->state;\n\tif (!conn_state || !conn_state->crtc || !conn_state->crtc->state)\n\t\treturn &boe_ili97701a_rates[0];\n\n\tmode = &conn_state->crtc->state->mode;\n\tfor (i = 0; i < ARRAY_SIZE(boe_ili97701a_rates); i++)\n\t\tif (drm_mode_match(mode, &boe_ili97701a_rates[i].mode,\n\t\t\t\t   DRM_MODE_MATCH_TIMINGS | DRM_MODE_MATCH_CLOCK))\n\t\t\treturn &boe_ili97701a_rates[i];\n\n\treturn &boe_ili97701a_rates[0];\n}\n\nstatic int boe_ili97701a_on(struct boe_ili97701a *ctx,\n\t\t\t    const struct boe_ili97701a_rate *rate)\n{\n\tstruct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };\n\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x07);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x8a, 0x01);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x8b, 0xa0, 0x21);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x81, 0x00, 0x00, 0x00, 0x00, 0x00, 0x11, 0x00, 0x00, 0xab, 0x30);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xfe, 0x80, 0x0c, 0x60, 0x05, 0xa0, 0x00, 0x16, 0x02, 0xd0, 0x02);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xfe, 0xd0, 0x02, 0x00, 0x02, 0x68, 0x00, 0x20, 0x02, 0x68, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xfe, 0x0a, 0x00, 0x0c, 0x04, 0x93, 0x03, 0x78, 0x18, 0x00, 0x10);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xfe, 0xf0, 0x07, 0x10, 0x20, 0x00, 0x06, 0x0f, 0x0f, 0x33, 0x0e);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xfe, 0x1c, 0x2a, 0x38, 0x46, 0x54, 0x62, 0x69, 0x70, 0x77, 0x79);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xfe, 0x7b, 0x7d, 0x7e, 0x01, 0x02, 0x22, 0x00, 0x2a, 0x40, 0x2a);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xfe, 0xbe, 0x3a, 0xfc, 0x3a, 0xfa, 0x3a, 0xf8, 0x3b, 0x38, 0x3b);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xfe, 0x78, 0x3b, 0xb6, 0x4b, 0xf6, 0x4c, 0x34, 0x4c, 0x74, 0x5c);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xfe, 0x74, 0x8c, 0xf4, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x07);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x8a, 0x01);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x8b, 0xa0, 0x21);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x31);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd0, 0x80);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x08);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc8, 0x62);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x21);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xa4, 0x38);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x23);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x85, 0x15);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x5e, 0x01);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x60, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x61, 0x0f);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x6d, 0x01);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x35, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x53, 0x20);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x51, 0x00, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x03);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x91);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x1e);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc0, 0x10);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc1, 0x70, 0x9c, 0xc9);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc2, 0xff, 0xff, 0xff, 0x78, 0xe5, 0x7a, 0xf0);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc5, 0x44, 0x00, 0x00, 0x44, 0x00, 0x00, 0x44, 0x00, 0x00, 0x44, 0x00, 0x00, 0x44, 0x00, 0x00, 0x42, 0x02, 0xeb, 0x21, 0x23, 0x90, 0x10, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc7, 0x55, 0xff, 0xff, 0x55, 0xff, 0xff, 0x54, 0x10, 0xff, 0x43, 0x80, 0x80, 0x44, 0x00, 0x00, 0x33, 0x90, 0x6b, 0x32, 0x0c, 0xae, 0x20, 0x50, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc8, 0x44, 0x00, 0x00, 0x44, 0x00, 0x00, 0x14, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc9, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xca, 0xec, 0xec, 0xed, 0xed, 0xee, 0xef, 0xf8, 0xff, 0xfc, 0xfc, 0xf2, 0xfb, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xcb, 0xf0, 0xf0, 0xf0, 0xf1, 0xf1, 0xf2, 0xfa, 0xff, 0xff, 0xfe, 0xeb, 0xf0, 0xf2, 0xff, 0xfe, 0xfb, 0xff, 0xf9, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xcc, 0xec, 0xec, 0xec, 0xed, 0xee, 0xef, 0xf9, 0xff, 0xff, 0xfe, 0xe9, 0xed, 0xef, 0xf1, 0xf4, 0xf5, 0xf4, 0xf4, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x24);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x80, 0x0e);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x81, 0x11);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x84, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x95, 0xff);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x96, 0x0b);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x97, 0x40);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x98, 0x02);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x99, 0xd0);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x60, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x53, 0x20);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x2d);\n\tmipi_dsi_dcs_write_var_seq_multi(&dsi_ctx, 0x83, rate->rate_arg);\n\tmipi_dsi_dcs_write_var_seq_multi(&dsi_ctx, 0xf2, rate->rate_arg);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xcd, 0x01);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x24);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x8b, 0x31, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x8c, 0x31, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x08);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd2, 0x01);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd3, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd4, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xed, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xee, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x2d);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x97, 0x03);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb1, 0x03);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x98, 0x03, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x99, 0x05, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x9a, 0x0b, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x9b, 0x17, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xa0, 0x00, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xa1, 0x01, 0x02);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x08);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf5, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf6, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf7, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x2d);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xce, 0x55);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\tmipi_dsi_dcs_exit_sleep_mode_multi(&dsi_ctx);\n\tmipi_dsi_msleep(&dsi_ctx, 120);\n\tmipi_dsi_dcs_set_display_on_multi(&dsi_ctx);\n\tmipi_dsi_msleep(&dsi_ctx, 20);\n\n\treturn dsi_ctx.accum_err;\n}\n\nstatic int boe_ili97701a_prepare(struct drm_panel *panel)\n{\n\tstruct boe_ili97701a *ctx = to_boe_ili97701a(panel);\n\tstruct device *dev = &ctx->dsi->dev;\n\tconst struct boe_ili97701a_rate *rate = boe_ili97701a_get_rate(ctx);\n\tstruct drm_dsc_picture_parameter_set pps;\n\tint ret;\n\n\tret = boe_ili97701a_power_on(ctx);\n\tif (ret) {\n\t\tdev_err(dev, "failed to power on panel: %d\\n", ret);\n\t\treturn ret;\n\t}\n\n\tboe_ili97701a_reset(ctx);\n\n\tctx->dsi->mode_flags |= MIPI_DSI_MODE_LPM;\n\tret = boe_ili97701a_on(ctx, rate);\n\tif (ret) {\n\t\tdev_err(dev, "failed to initialize panel: %d\\n", ret);\n\t\tgoto err_power_off;\n\t}\n\n\tdrm_dsc_pps_payload_pack(&pps, &ctx->dsc);\n\tret = mipi_dsi_picture_parameter_set(ctx->dsi, &pps);\n\tif (ret) {\n\t\tdev_err(dev, "failed to transmit PPS: %d\\n", ret);\n\t\tgoto err_power_off;\n\t}\n\n\tctx->dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;\n\treturn 0;\n\nerr_power_off:\n\tctx->dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;\n\tgpiod_set_value_cansleep(ctx->reset_gpio, 1);\n\tboe_ili97701a_power_off(ctx);\n\treturn ret;\n}\n\nstatic int boe_ili97701a_disable(struct drm_panel *panel)\n{\n\tstruct boe_ili97701a *ctx = to_boe_ili97701a(panel);\n\tstruct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };\n\n\tif (!ctx->powered)\n\t\treturn 0;\n\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\tmipi_dsi_dcs_set_display_off_multi(&dsi_ctx);\n\tmipi_dsi_msleep(&dsi_ctx, 20);\n\n\treturn dsi_ctx.accum_err;\n}\n\nstatic int boe_ili97701a_unprepare(struct drm_panel *panel)\n{\n\tstruct boe_ili97701a *ctx = to_boe_ili97701a(panel);\n\tstruct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };\n\n\tif (!ctx->powered)\n\t\treturn 0;\n\n\tmipi_dsi_dcs_enter_sleep_mode_multi(&dsi_ctx);\n\tmipi_dsi_msleep(&dsi_ctx, 190);\n\tif (dsi_ctx.accum_err)\n\t\tdev_err(&ctx->dsi->dev, "failed to enter sleep mode: %d\\n",\n\t\t\tdsi_ctx.accum_err);\n\n\tgpiod_set_value_cansleep(ctx->reset_gpio, 1);\n\tboe_ili97701a_power_off(ctx);\n\treturn 0;\n}\n\nstatic int boe_ili97701a_get_modes(struct drm_panel *panel,\n\t\t\t\t   struct drm_connector *connector)\n{\n\tstruct boe_ili97701a *ctx = to_boe_ili97701a(panel);\n\tstruct drm_display_mode *mode;\n\tunsigned int i;\n\n\tctx->connector = connector;\n\n\tfor (i = 0; i < ARRAY_SIZE(boe_ili97701a_rates); i++) {\n\t\tmode = drm_mode_duplicate(connector->dev, &boe_ili97701a_rates[i].mode);\n\t\tif (!mode)\n\t\t\treturn -ENOMEM;\n\n\t\tif (i == 0)\n\t\t\tmode->type |= DRM_MODE_TYPE_PREFERRED;\n\n\t\tdrm_mode_set_name(mode);\n\t\tdrm_mode_probed_add(connector, mode);\n\t}\n\n\tconnector->display_info.width_mm = 72;\n\tconnector->display_info.height_mm = 157;\n\n\treturn ARRAY_SIZE(boe_ili97701a_rates);\n}\n\nstatic const struct drm_panel_funcs boe_ili97701a_panel_funcs = {\n\t.prepare = boe_ili97701a_prepare,\n\t.disable = boe_ili97701a_disable,\n\t.unprepare = boe_ili97701a_unprepare,\n\t.get_modes = boe_ili97701a_get_modes,\n};\n\nstatic int boe_ili97701a_bl_update_status(struct backlight_device *bl)\n{\n\tstruct mipi_dsi_device *dsi = bl_get_data(bl);\n\tstruct boe_ili97701a *ctx = mipi_dsi_get_drvdata(dsi);\n\tu16 brightness = backlight_get_brightness(bl);\n\n\tif (!ctx->panel.prepared)\n\t\treturn 0;\n\n\treturn mipi_dsi_dcs_set_display_brightness_large(dsi, brightness);\n}\n\nstatic const struct backlight_ops boe_ili97701a_bl_ops = {\n\t.update_status = boe_ili97701a_bl_update_status,\n};\n\nstatic struct backlight_device *\nboe_ili97701a_create_backlight(struct mipi_dsi_device *dsi)\n{\n\tstruct device *dev = &dsi->dev;\n\tconst struct backlight_properties props = {\n\t\t.type = BACKLIGHT_RAW,\n\t\t.brightness = ILI97701A_DEFAULT_BRIGHTNESS,\n\t\t.max_brightness = ILI97701A_MAX_BRIGHTNESS,\n\t};\n\n\treturn devm_backlight_device_register(dev, dev_name(dev), dev, dsi,\n\t\t\t\t\t      &boe_ili97701a_bl_ops, &props);\n}\n\nstatic int boe_ili97701a_probe(struct mipi_dsi_device *dsi)\n{\n\tstruct device *dev = &dsi->dev;\n\tstruct boe_ili97701a *ctx;\n\tint ret;\n\n\tctx = devm_drm_panel_alloc(dev, struct boe_ili97701a, panel,\n\t\t\t\t   &boe_ili97701a_panel_funcs,\n\t\t\t\t   DRM_MODE_CONNECTOR_DSI);\n\tif (IS_ERR(ctx))\n\t\treturn PTR_ERR(ctx);\n\n\tret = devm_regulator_bulk_get_const(dev, ARRAY_SIZE(boe_ili97701a_supplies),\n\t\t\t\t\t    boe_ili97701a_supplies, &ctx->supplies);\n\tif (ret)\n\t\treturn dev_err_probe(dev, ret, "failed to get supplies\\n");\n\n\tctx->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_ASIS);\n\tif (IS_ERR(ctx->reset_gpio))\n\t\treturn dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),\n\t\t\t\t     "failed to get reset-gpios\\n");\n\n\tctx->dsi = dsi;\n\tmipi_dsi_set_drvdata(dsi, ctx);\n\n\tdsi->lanes = 4;\n\tdsi->format = MIPI_DSI_FMT_RGB101010;\n\tdsi->mode_flags = MIPI_DSI_MODE_DSC_ALL_SLICES_IN_PKT;\n\n\tctx->panel.prepare_prev_first = true;\n\n\tctx->panel.backlight = boe_ili97701a_create_backlight(dsi);\n\tif (IS_ERR(ctx->panel.backlight))\n\t\treturn dev_err_probe(dev, PTR_ERR(ctx->panel.backlight),\n\t\t\t\t     "failed to create backlight\\n");\n\n\tctx->dsc.dsc_version_major = 1;\n\tctx->dsc.dsc_version_minor = 1;\n\tctx->dsc.slice_height = 22;\n\tctx->dsc.slice_width = 720;\n\tctx->dsc.slice_count = 2;\n\tctx->dsc.bits_per_component = 10;\n\tctx->dsc.bits_per_pixel = 8 << 4;\n\tctx->dsc.block_pred_enable = true;\n\tdsi->dsc = &ctx->dsc;\n\n\tret = devm_drm_panel_add(dev, &ctx->panel);\n\tif (ret)\n\t\treturn ret;\n\n\tret = devm_mipi_dsi_attach(dev, dsi);\n\tif (ret)\n\t\treturn dev_err_probe(dev, ret, "failed to attach to DSI host\\n");\n\n\treturn 0;\n}\n\nstatic const struct of_device_id boe_ili97701a_of_match[] = {\n\t{ .compatible = "boe,ili97701a" },\n\t{ /* sentinel */ }\n};\nMODULE_DEVICE_TABLE(of, boe_ili97701a_of_match);\n\nstatic struct mipi_dsi_driver boe_ili97701a_driver = {\n\t.probe = boe_ili97701a_probe,\n\t.driver = {\n\t\t.name = "panel-boe-ili97701a",\n\t\t.of_match_table = boe_ili97701a_of_match,\n\t},\n};\nmodule_mipi_dsi_driver(boe_ili97701a_driver);\n\nMODULE_DESCRIPTION("DRM driver for BOE ILI97701A 1440x3168 DSC panel");\nMODULE_LICENSE("GPL");\n'
+PANEL_BOE_C.write_text(PANEL_BOE_SRC, encoding="utf-8")
+print("[fix_avr] wrote: drivers/gpu/drm/panel/panel-boe-ili97701a.c")
+
+OLD_PANEL_KCFG = """config DRM_PANEL_BOE_TV101WUM_NL6"""
+NEW_PANEL_KCFG = """config DRM_PANEL_BOE_ILI97701A
+	tristate "BOE ILI97701A 1440x3168 DSC DSI panel"
+	depends on OF
+	depends on DRM_MIPI_DSI
+	depends on BACKLIGHT_CLASS_DEVICE
+	select DRM_DISPLAY_HELPER
+	select DRM_DISPLAY_DSC_HELPER
+	help
+	  Say Y here to enable support for the BOE ILI97701A 6.82-inch
+	  1440x3168 AMOLED DSI command-mode panel with DSC 1.1 found in the
+	  Lenovo Legion Y70 (2026).
+
+config DRM_PANEL_BOE_TV101WUM_NL6"""
+replace_once(PANEL_KCONFIG, OLD_PANEL_KCFG, NEW_PANEL_KCFG, "panel/Kconfig add DRM_PANEL_BOE_ILI97701A")
+
+OLD_PANEL_MK = """obj-$(CONFIG_DRM_PANEL_BOE_TV101WUM_NL6) += panel-boe-tv101wum-nl6.o"""
+NEW_PANEL_MK = """obj-$(CONFIG_DRM_PANEL_BOE_ILI97701A) += panel-boe-ili97701a.o
+obj-$(CONFIG_DRM_PANEL_BOE_TV101WUM_NL6) += panel-boe-tv101wum-nl6.o"""
+replace_once(PANEL_MAKEFILE, OLD_PANEL_MK, NEW_PANEL_MK, "panel/Makefile add panel-boe-ili97701a.o")
+
+# 6. Enable built-in TCSR + GPUCC/GXCLKCTL + DISPCC clock controllers in alor.config
 OLD_CFG = """CONFIG_CLK_ALOR_GCC=y
 CONFIG_PINCTRL_ALOR=y"""
 
 NEW_CFG = """CONFIG_CLK_ALOR_GCC=y
+CONFIG_CLK_KAANAPALI_DISPCC=y
 CONFIG_CLK_KAANAPALI_GPUCC=y
 CONFIG_CLK_KAANAPALI_TCSRCC=y
 CONFIG_PINCTRL_ALOR=y"""
@@ -2182,7 +2606,14 @@ CONFIG_OVERLAY_FS=y
 CONFIG_EROFS_FS_ZIP_DEFLATE=y
 CONFIG_EROFS_FS_ZIP_ZSTD=y
 CONFIG_SPI_QCOM_GENI=y
-CONFIG_TOUCHSCREEN_GOODIX_BERLIN_SPI=y"""
+CONFIG_TOUCHSCREEN_GOODIX_BERLIN_SPI=y
+CONFIG_DRM_MSM_KMS=y
+CONFIG_DRM_MSM_MDSS=y
+CONFIG_DRM_MSM_DPU=y
+CONFIG_DRM_MSM_DSI=y
+CONFIG_DRM_MSM_DSI_7NM_PHY=y
+CONFIG_BACKLIGHT_CLASS_DEVICE=y
+CONFIG_DRM_PANEL_BOE_ILI97701A=y"""
 
 replace_once(DEV_CFG, OLD_DEV_CFG, NEW_DEV_CFG, "devices/avr/kernel.config Stage 5 SimpleDRM + OVERLAY_FS + SPI/Goodix built-in")
 
