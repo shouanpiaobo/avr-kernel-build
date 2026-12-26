@@ -99,7 +99,6 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 &apps_smmu {
 \tcompatible = "qcom,kaanapali-smmu-500", "qcom,smmu-500", "arm,mmu-500";
 };
-};
 
 /* Switch SPMI PMIC arbiter to mainline driver and expose PMK8850 (SID 0), PMH0101 (SID 1), PMIH010x (SID 7) */
 &pmic_arbiter {
