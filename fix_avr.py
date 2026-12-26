@@ -308,7 +308,6 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 };
 
 &qupv3_1 {
-\t/delete-property/ iommus;
 \t/delete-property/ memory-region;
 \t/delete-property/ qcom,iommu-geometry;
 \t/delete-property/ qcom,iommu-dma;

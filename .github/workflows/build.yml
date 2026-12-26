@@ -11,6 +11,8 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 350
+    env:
+      CCACHE_DIR: /home/runner/.cache/ccache
     steps:
       - name: Checkout this repo
         uses: actions/checkout@v4
@@ -20,10 +22,10 @@ jobs:
       - name: Restore ccache
         uses: actions/cache@v4
         with:
-          path: ~/.ccache
-          key: avr-ccache-v1-${{ github.sha }}
+          path: ~/.cache/ccache
+          key: avr-ccache-v2-${{ github.sha }}
           restore-keys: |
-            avr-ccache-v1-
+            avr-ccache-v2-
 
       - name: Get linux-perpetua
         run: |
