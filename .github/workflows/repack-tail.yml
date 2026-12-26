@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: Repack tail.erofs (GT9916 read-only register & ic_info dump)
+      - name: Repack tail.erofs (GT9916K coord mode test + THP frame delta probe)
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -49,51 +49,77 @@ jobs:
           done
           {
             printf '\033[2J\033[H'
-            echo "=== GT9916 LIVE REGISTER DUMP (READ-ONLY) ==="
-            if command -v python3 >/dev/null 2>&1; then
-              python3 - << 'PYEOF'
+            echo "=== GT9916K COORD MODE + THP FRAME PROBE ==="
+            python3 -u - << 'PYEOF'
           import struct, time
           p = "/sys/bus/spi/devices/spi4.0/registers"
           def rreg(addr, n):
               with open(p, "rb", buffering=0) as f:
                   f.seek(addr)
                   return f.read(n)
-          fw = rreg(0x10014, 28)
-          rom_pid = fw[0:6].decode("ascii", "replace")
-          rom_vid = fw[6:9].hex()
-          patch_pid = fw[10:18].decode("ascii", "replace")
-          patch_vid = fw[18:22].hex()
-          sensor_id = fw[23]
-          print(f"FW: rom={rom_pid!r}({rom_vid}) patch={patch_pid!r}({patch_vid}) sid={sensor_id}")
+          def wreg(addr, data):
+              with open(p, "r+b", buffering=0) as f:
+                  f.seek(addr)
+                  f.write(data)
+          def send_cmd(cmd_addr, cmd, payload=b""):
+              ln = 4 + len(payload)
+              body = bytes([0, 0, ln, cmd]) + payload
+              cs = sum(body[2:]) & 0xFFFF
+              pkt = body + struct.pack("<H", cs)
+              pkt = pkt + b"\x00" * (16 - len(pkt))
+              wreg(cmd_addr, pkt)
+              for _ in range(10):
+                  time.sleep(0.01)
+                  rep = rreg(cmd_addr, 8)
+                  if rep[1] not in (0x00, 0x02):
+                      return rep
+              return rreg(cmd_addr, 8)
+
           raw_len = struct.unpack("<H", rreg(0x10070, 2))[0]
           ic = rreg(0x10070, min(raw_len, 512))
-          print(f"IC_INFO len={raw_len} drv={ic[28]} sen={ic[29]} btn={ic[30]} frc={ic[31]}")
+          drv, sen = ic[28], ic[29]
           off = 32
           for _ in range(5):
-              n = ic[off]
-              off += 1 + n * 2
-          cmd_addr, cmd_max, reply_addr, reply_len, fws_addr, fws_len, fwb_addr, fwb_max, frm_addr, frm_hlen, fw_attr, fw_log, pmax, pcomp, sty_l, mut_l, slf_l, noi_l, td_addr, td_hlen, pt_len = struct.unpack_from("<IH I H I H I H I H H H B B H H H H I H H", ic, off)
-          print(f"cmd=0x{cmd_addr:x}({cmd_max}) reply=0x{reply_addr:x} fw_state=0x{fws_addr:x}({fws_len})")
-          print(f"frame=0x{frm_addr:x}(hlen={frm_hlen}) touch=0x{td_addr:x}(hlen={td_hlen} pt={pt_len})")
-          print("fw_state:", rreg(fws_addr, min(max(fws_len, 8), 24)).hex())
-          print("--- HOLD FINGER ON SCREEN FOR 5s ---")
-          for k in range(3):
+              off += 1 + ic[off] * 2
+          vals = struct.unpack_from("<IHIHIHIHIHHHBBHHHHIHH", ic, off)
+          cmd_addr = vals[0]
+          frm_addr, frm_hlen, fw_attr, fw_log = vals[8], vals[9], vals[10], vals[11]
+          sty_l, mut_l, slf_l, noi_l, td_addr = vals[14], vals[15], vals[16], vals[17], vals[18]
+          print(f"drv={drv} sen={sen} frm=0x{frm_addr:x} hlen={frm_hlen} attr={fw_attr} log={fw_log}")
+          print(f"sty={sty_l} mut={mut_l} slf={slf_l} noi={noi_l} td=0x{td_addr:x} cmd=0x{cmd_addr:x}")
+
+          # 1. Capture baseline THP mutual frame BEFORE touching (DON'T TOUCH YET)
+          mut_off = frm_hlen + fw_attr + fw_log
+          f0 = rreg(frm_addr, mut_off + drv * sen * 2 + 16)
+          base = struct.unpack_from(f"<{drv*sen}h", f0, mut_off)
+          print(f"BASE mut_off={mut_off} hdr={f0[:16].hex()} min={min(base)} max={max(base)}")
+
+          # 2. Try switching to coordinate mode (cmd 0x90 data=0x00)
+          rep90 = send_cmd(cmd_addr, 0x90, b"\x00")
+          print(f"CMD 0x90(00) reply={rep90.hex()}")
+          time.sleep(0.2)
+          print("===> NOW HOLD FINGER ON SCREEN FOR 5s! <===")
+          time.sleep(3.0)
+          td = rreg(td_addr, 26)
+          print(f"AFTER 0x90 td={td.hex()}")
+          if td[0] == 0:
+              rep00 = send_cmd(cmd_addr, 0x00, b"")
+              print(f"CMD 0x00() reply={rep00.hex()}")
               time.sleep(1.5)
-              td = rreg(td_addr, 26)
-              fr = rreg(frm_addr, 24) if frm_addr else b""
-              print(f"T{k} td[0..25]: {td.hex()}")
-              if fr:
-                  print(f"T{k} fr[0..23]: {fr.hex()}")
+              td2 = rreg(td_addr, 26)
+              print(f"AFTER 0x00 td={td2.hex()}")
+              # Switch back to raw/frame if needed or read current frame delta
+              f1 = rreg(frm_addr, mut_off + drv * sen * 2 + 16)
+              cur = struct.unpack_from(f"<{drv*sen}h", f1, mut_off)
+              diffs = [(cur[i] - base[i], i // sen, i % sen) for i in range(drv * sen)]
+              top_pos = sorted(diffs, reverse=True)[:4]
+              top_neg = sorted(diffs)[:4]
+              print(f"FRAME DELTA hdr={f1[:16].hex()}")
+              print(f"  top+: {top_pos}")
+              print(f"  top-: {top_neg}")
           PYEOF
-            else
-              echo "No python3; raw dd dump:"
-              echo "fw_version 0x10014:"
-              dd if=/sys/bus/spi/devices/spi4.0/registers bs=1 skip=65556 count=28 2>/dev/null | od -An -tx1
-              echo "ic_info 0x10070 (first 128B):"
-              dd if=/sys/bus/spi/devices/spi4.0/registers bs=1 skip=65648 count=128 2>/dev/null | od -An -tx1
-            fi
-            echo "=== STOCK VENDOR/MODEM TOUCH FILES ==="
-            find /run/stock-firmware -maxdepth 4 \( -iname '*goodix*' -o -iname '*gt99*' -o -iname '*thp*' -o -iname '*touch*' \) 2>/dev/null | grep -v goodixfp64 | head -n 12 | cut -c1-88
+            echo "=== goodix_config.cfg (first 12 lines) ==="
+            head -n 12 /run/stock-firmware/vendor_a/etc/thp/goodix_config.cfg 2>/dev/null | cut -c1-88
           } > /dev/tty1 2>&1
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
