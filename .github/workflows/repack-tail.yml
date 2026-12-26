@@ -31,14 +31,14 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (GT9916K THP v4: light index-finger + 3x HiDPI)"
+      - name: "Repack tail.erofs (GT9916K THP v5: zero-ghost + light tap + 3x HiDPI)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
           REL=$(ls tail-stage | head -n 1)
           echo "Release dir: $REL"
 
-          # 1. Install v4 GT9916K THP 17x38 Mutual + Self-Cap Fused 130Hz Multitouch Driver
+          # 1. Install v5 GT9916K THP 17x38 Mutual + Self-Cap Fused 130Hz Multitouch Driver
           cat > "tail-stage/$REL/libexec/avr-thp-touch.py" << 'EOF'
           #!/usr/bin/env python3
           import fcntl
@@ -93,9 +93,8 @@ jobs:
           READ_BYTES = READ_WORDS * 2
           FRAME_FMT = f"<{READ_WORDS}h"
 
-          # Ultra-responsive light-tap tuning (square-pitch cell centers, 1-frame down latency)
-          WEIGHT_FLOOR = 12.0
-          TAP_LOCK_PX = 6.0
+          WEIGHT_FLOOR = 14.0
+          TAP_LOCK_PX = 8.0
 
 
           def open_uinput():
@@ -159,8 +158,9 @@ jobs:
               return 0x10400
 
 
-          def find_touches(diff, tx_rise, rx_rise, is_holding):
-              th_scan = 25.0 if is_holding else 40.0
+          def find_touches(diff, tx_rise, rx_rise, active_coords, prev_candidates):
+              """Detect touches with per-finger hold tracking and strict new-touch noise rejection."""
+              th_scan = 32.0 if active_coords else 55.0
               peaks = []
               for r in range(DRV):
                   base_r = r * SEN
@@ -188,10 +188,12 @@ jobs:
                           peaks.append((v, r, c))
 
               if not peaks:
-                  return []
+                  return [], []
 
               peaks.sort(reverse=True)
               selected = []
+              next_candidates = []
+
               for v, pr, pc in peaks:
                   if any(abs(pr - t[1]) <= 1 and abs(pc - t[2]) <= 1 for t in selected):
                       continue
@@ -216,25 +218,6 @@ jobs:
                   if wsum <= 0.0:
                       continue
 
-                  # Cross-check with local self-cap Tx[pr+-2] & Rx[pc+-2]:
-                  # light index taps have lower Rx (+10..+25) than Tx, while LCM noise has both ~0
-                  tx_loc = max(tx_rise[max(0, pr - 2) : min(DRV, pr + 3)])
-                  rx_loc = max(rx_rise[max(0, pc - 2) : min(SEN, pc + 3)])
-
-                  if is_holding:
-                      ok = (v >= 25.0 and sum9 >= 55.0)
-                  else:
-                      ok = (
-                          (v >= 40.0 and sum9 >= 90.0 and tx_loc >= 15.0 and rx_loc >= 10.0 and (tx_loc + rx_loc) >= 35.0)
-                          or (v >= 130.0 and sum9 >= 320.0 and (tx_loc >= 18.0 or rx_loc >= 15.0))
-                          or (v >= 230.0 and sum9 >= 550.0)
-                      )
-
-                  if not ok:
-                      continue
-
-                  # True physical electrode center mapping: (cx + 0.5) / 17, (cy + 0.5) / 38
-                  # Fixes both top-edge upward bias and bottom-edge downward bias
                   cx = rsum / wsum
                   cy = csum / wsum
                   px = int(round(((cx + 0.5) / DRV) * MAX_X))
@@ -247,12 +230,51 @@ jobs:
                       py = 0
                   elif py > MAX_Y:
                       py = MAX_Y
+
+                  # Local self-cap support at the EXACT same (pr, pc) neighborhood
+                  tx_loc = max(tx_rise[max(0, pr - 2) : min(DRV, pr + 3)])
+                  rx_loc = max(rx_rise[max(0, pc - 2) : min(SEN, pc + 3)])
+
+                  # Check if this peak continues an ALREADY active finger nearby (within 220px)
+                  near_active = any(math.hypot(px - ax, py - ay) < 220.0 for ax, ay in active_coords)
+
+                  if near_active:
+                      # Smooth hold only for the existing finger (never lets ghosts spawn elsewhere!)
+                      ok = (
+                          (v >= 32.0 and sum9 >= 75.0 and (tx_loc >= 18.0 or rx_loc >= 18.0))
+                          or (v >= 120.0 and sum9 >= 280.0 and (tx_loc >= 12.0 or rx_loc >= 12.0))
+                      )
+                  else:
+                      # Brand-new touch: MUST pass BOTH mutual AND local Tx+Rx self-cap cross-check
+                      strong_new = (
+                          (v >= 110.0 and sum9 >= 260.0 and tx_loc >= 28.0 and rx_loc >= 22.0)
+                          or (v >= 240.0 and sum9 >= 600.0 and tx_loc >= 20.0 and rx_loc >= 20.0)
+                      )
+                      light_new = (
+                          v >= 55.0
+                          and sum9 >= 130.0
+                          and tx_loc >= 28.0
+                          and rx_loc >= 22.0
+                          and (tx_loc + rx_loc) >= 60.0
+                      )
+                      if strong_new:
+                          ok = True
+                      elif light_new:
+                          # Marginal light tap requires 2 consecutive frames (~15ms) -> 0% 1-frame ghosts
+                          next_candidates.append((px, py))
+                          ok = any(math.hypot(px - cx0, py - cy0) < 120.0 for cx0, cy0 in prev_candidates)
+                      else:
+                          ok = False
+
+                  if not ok:
+                      continue
+
                   maj = max(10, min(255, int(v / 3.0)))
                   selected.append((v, pr, pc, px, py, maj))
                   if len(selected) >= MAX_SLOTS:
                       break
 
-              return [(t[3], t[4], t[5], t[0]) for t in selected]
+              return [(t[3], t[4], t[5], t[0]) for t in selected], next_candidates
 
 
           def calibrate_baseline(reg_fd, frm_addr):
@@ -293,6 +315,7 @@ jobs:
               next_tid = 1
               last_fc = -1
               was_down = False
+              prev_candidates = []
 
               while True:
                   try:
@@ -314,12 +337,13 @@ jobs:
                   max_d = max(diff)
                   max_tx = max(tx_rise)
                   max_rx = max(rx_rise)
-                  is_holding = any(s is not None for s in slots)
+                  active_coords = [(s[1], s[2]) for s in slots if s is not None]
 
-                  if max_d >= (25.0 if is_holding else 40.0):
-                      pts = find_touches(diff, tx_rise, rx_rise, is_holding)
+                  if max_d >= (32.0 if active_coords else 55.0):
+                      pts, prev_candidates = find_touches(diff, tx_rise, rx_rise, active_coords, prev_candidates)
                   else:
                       pts = []
+                      prev_candidates = []
 
                   # Slow baseline drift adaptation ONLY when completely quiet
                   if not pts and max_d < 30.0 and min(diff) > -30.0 and max_tx < 30.0 and max_rx < 30.0:
