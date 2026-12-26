@@ -90,9 +90,15 @@ jobs:
           {
             echo "=== INPUT DEVICES ==="
             cat /proc/bus/input/devices 2>&1
-            echo "=== TOUCH / SPI / PMIC / RPMH DMESG ==="
-            dmesg | grep -iE 'goodix|geni|spi|pm8550|pmk8|gpio-keys|rpmh-reg|l4b|l14b' | tail -n 60
+            echo "=== DRM / BACKLIGHT ==="
+            ls -la /dev/dri/ /sys/class/backlight/ 2>&1
+            for f in /sys/class/drm/card*-*/status; do [ -e "$f" ] && echo "$f: $(cat "$f")"; done
+            echo "=== DISPLAY / TOUCH / RPMH DMESG ==="
+            dmesg | grep -iE 'dispcc|mdss|dpu|dsi|ili97701|panel|backlight|drm|goodix|rpmh-reg|vreg_l' | tail -n 100
           } > /run/avr-stage5.log 2>&1
+          cp /run/avr-stage5.log /var/log/avr-display.log 2>/dev/null || true
+          journalctl -u denial.service -n 30 --no-pager -o cat >> /var/log/avr-display.log 2>&1 || true
+          sync
           sleep 10
           pgrep -x deniald >/dev/null 2>&1 && exit 0
           pkill -TERM boot-animation 2>/dev/null || true
