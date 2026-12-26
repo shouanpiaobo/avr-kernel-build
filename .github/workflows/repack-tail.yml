@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: Repack tail.erofs (Stage 5 live touch IRQ/evdev/deniald diagnostic)
+      - name: Repack tail.erofs (GT9916 read-only register & ic_info dump)
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -47,29 +47,53 @@ jobs:
           for v in /sys/class/vtconsole/vtcon*; do
             echo 1 > "$v/bind" 2>/dev/null || true
           done
-          EV=/dev/input/event2
           {
             printf '\033[2J\033[H'
-            echo "=========================================="
-            echo "   TOUCH THE SCREEN NOW! (10 SECONDS)     "
-            echo "=========================================="
-            echo "IRQ BEFORE: $(grep -i goodix /proc/interrupts 2>&1)"
-            echo "SYSFS spi4.0:"
-            for f in /sys/bus/spi/devices/spi4.0/*; do
-              [ -f "$f" ] && [ -r "$f" ] && echo "  $(basename "$f"): $(head -c 60 "$f" 2>/dev/null | tr '\0\n' '  ')"
-            done | head -n 8
-            echo "UDEV event2:"
-            udevadm info -q property "$EV" 2>&1 | grep -E 'ID_INPUT|NAME|DEVNAME' | head -n 8
-          } > /dev/tty1 2>&1
-          timeout 10 od -An -tu2 -v -w24 "$EV" > /tmp/ev2.txt 2>&1 || true
-          {
-            echo "IRQ AFTER:  $(grep -i goodix /proc/interrupts 2>&1)"
-            echo "EV2 EVENTS (lines=$(wc -l < /tmp/ev2.txt)):"
-            head -n 8 /tmp/ev2.txt | cut -c1-88
-            echo "DMESG GOODIX/SPI AFTER TOUCH:"
-            dmesg | grep -iE 'goodix|spi4|geni' | tail -n 10 | cut -c1-88
-            echo "DENIALD LOG:"
-            journalctl -u denial.service -n 22 --no-pager -o cat 2>&1 | cut -c1-88
+            echo "=== GT9916 LIVE REGISTER DUMP (READ-ONLY) ==="
+            if command -v python3 >/dev/null 2>&1; then
+              python3 - << 'PYEOF'
+          import struct, time
+          p = "/sys/bus/spi/devices/spi4.0/registers"
+          def rreg(addr, n):
+              with open(p, "rb", buffering=0) as f:
+                  f.seek(addr)
+                  return f.read(n)
+          fw = rreg(0x10014, 28)
+          rom_pid = fw[0:6].decode("ascii", "replace")
+          rom_vid = fw[6:9].hex()
+          patch_pid = fw[10:18].decode("ascii", "replace")
+          patch_vid = fw[18:22].hex()
+          sensor_id = fw[23]
+          print(f"FW: rom={rom_pid!r}({rom_vid}) patch={patch_pid!r}({patch_vid}) sid={sensor_id}")
+          raw_len = struct.unpack("<H", rreg(0x10070, 2))[0]
+          ic = rreg(0x10070, min(raw_len, 512))
+          print(f"IC_INFO len={raw_len} drv={ic[28]} sen={ic[29]} btn={ic[30]} frc={ic[31]}")
+          off = 32
+          for _ in range(5):
+              n = ic[off]
+              off += 1 + n * 2
+          cmd_addr, cmd_max, reply_addr, reply_len, fws_addr, fws_len, fwb_addr, fwb_max, frm_addr, frm_hlen, fw_attr, fw_log, pmax, pcomp, sty_l, mut_l, slf_l, noi_l, td_addr, td_hlen, pt_len = struct.unpack_from("<IH I H I H I H I H H H B B H H H H I H H", ic, off)
+          print(f"cmd=0x{cmd_addr:x}({cmd_max}) reply=0x{reply_addr:x} fw_state=0x{fws_addr:x}({fws_len})")
+          print(f"frame=0x{frm_addr:x}(hlen={frm_hlen}) touch=0x{td_addr:x}(hlen={td_hlen} pt={pt_len})")
+          print("fw_state:", rreg(fws_addr, min(max(fws_len, 8), 24)).hex())
+          print("--- HOLD FINGER ON SCREEN FOR 5s ---")
+          for k in range(3):
+              time.sleep(1.5)
+              td = rreg(td_addr, 26)
+              fr = rreg(frm_addr, 24) if frm_addr else b""
+              print(f"T{k} td[0..25]: {td.hex()}")
+              if fr:
+                  print(f"T{k} fr[0..23]: {fr.hex()}")
+          PYEOF
+            else
+              echo "No python3; raw dd dump:"
+              echo "fw_version 0x10014:"
+              dd if=/sys/bus/spi/devices/spi4.0/registers bs=1 skip=65556 count=28 2>/dev/null | od -An -tx1
+              echo "ic_info 0x10070 (first 128B):"
+              dd if=/sys/bus/spi/devices/spi4.0/registers bs=1 skip=65648 count=128 2>/dev/null | od -An -tx1
+            fi
+            echo "=== STOCK VENDOR/MODEM TOUCH FILES ==="
+            find /run/stock-firmware -maxdepth 4 \( -iname '*goodix*' -o -iname '*gt99*' -o -iname '*thp*' -o -iname '*touch*' \) 2>/dev/null | grep -v goodixfp64 | head -n 12 | cut -c1-88
           } > /dev/tty1 2>&1
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
