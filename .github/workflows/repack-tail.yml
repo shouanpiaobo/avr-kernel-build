@@ -31,14 +31,14 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (GT9916K THP v3: true 17x38 + self-cap fusion)"
+      - name: "Repack tail.erofs (GT9916K THP v4: light index-finger + 3x HiDPI)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
           REL=$(ls tail-stage | head -n 1)
           echo "Release dir: $REL"
 
-          # 1. Install v3 GT9916K THP 17x38 Mutual + 17/38 Self-Cap Fused 130Hz Multitouch Driver
+          # 1. Install v4 GT9916K THP 17x38 Mutual + Self-Cap Fused 130Hz Multitouch Driver
           cat > "tail-stage/$REL/libexec/avr-thp-touch.py" << 'EOF'
           #!/usr/bin/env python3
           import fcntl
@@ -93,9 +93,9 @@ jobs:
           READ_BYTES = READ_WORDS * 2
           FRAME_FMT = f"<{READ_WORDS}h"
 
-          # Mutual + self-cap fused thresholds (zero ghosts, instant light index-finger taps)
-          WEIGHT_FLOOR = 14.0
-          TAP_LOCK_PX = 10.0
+          # Ultra-responsive light-tap tuning (square-pitch cell centers, 1-frame down latency)
+          WEIGHT_FLOOR = 12.0
+          TAP_LOCK_PX = 6.0
 
 
           def open_uinput():
@@ -160,7 +160,7 @@ jobs:
 
 
           def find_touches(diff, tx_rise, rx_rise, is_holding):
-              th_scan = 35.0 if is_holding else 55.0
+              th_scan = 25.0 if is_holding else 40.0
               peaks = []
               for r in range(DRV):
                   base_r = r * SEN
@@ -216,28 +216,29 @@ jobs:
                   if wsum <= 0.0:
                       continue
 
-                  # Cross-check with self-cap Tx[pr+-2] & Rx[pc+-2] to kill 100% of display noise
+                  # Cross-check with local self-cap Tx[pr+-2] & Rx[pc+-2]:
+                  # light index taps have lower Rx (+10..+25) than Tx, while LCM noise has both ~0
                   tx_loc = max(tx_rise[max(0, pr - 2) : min(DRV, pr + 3)])
                   rx_loc = max(rx_rise[max(0, pc - 2) : min(SEN, pc + 3)])
 
                   if is_holding:
-                      ok = (
-                          (v >= 35.0 and sum9 >= 80.0 and (tx_loc >= 20.0 or rx_loc >= 20.0))
-                          or (v >= 120.0 and sum9 >= 280.0)
-                      )
+                      ok = (v >= 25.0 and sum9 >= 55.0)
                   else:
                       ok = (
-                          (v >= 55.0 and sum9 >= 130.0 and tx_loc >= 35.0 and rx_loc >= 30.0)
-                          or (v >= 220.0 and sum9 >= 550.0 and (tx_loc >= 25.0 or rx_loc >= 25.0))
+                          (v >= 40.0 and sum9 >= 90.0 and tx_loc >= 15.0 and rx_loc >= 10.0 and (tx_loc + rx_loc) >= 35.0)
+                          or (v >= 130.0 and sum9 >= 320.0 and (tx_loc >= 18.0 or rx_loc >= 15.0))
+                          or (v >= 230.0 and sum9 >= 550.0)
                       )
 
                   if not ok:
                       continue
 
+                  # True physical electrode center mapping: (cx + 0.5) / 17, (cy + 0.5) / 38
+                  # Fixes both top-edge upward bias and bottom-edge downward bias
                   cx = rsum / wsum
                   cy = csum / wsum
-                  px = int(round((cx / (DRV - 1)) * MAX_X))
-                  py = int(round((cy / (SEN - 1)) * MAX_Y))
+                  px = int(round(((cx + 0.5) / DRV) * MAX_X))
+                  py = int(round(((cy + 0.5) / SEN) * MAX_Y))
                   if px < 0:
                       px = 0
                   elif px > MAX_X:
@@ -255,8 +256,6 @@ jobs:
 
 
           def calibrate_baseline(reg_fd, frm_addr):
-              # Collect 11 frames and take robust 75th-percentile for mutual (immune to brief drops)
-              # and 25th-percentile for self-cap (immune to brief rises)
               samples_mut = [[] for _ in range(MUT_N)]
               samples_tx = [[] for _ in range(DRV)]
               samples_rx = [[] for _ in range(SEN)]
@@ -300,7 +299,7 @@ jobs:
                       raw = os.pread(reg_fd, READ_BYTES, frm_addr)
                       fc = struct.unpack_from("<H", raw, 4)[0]
                       if fc == last_fc:
-                          time.sleep(0.0015)
+                          time.sleep(0.001)
                           continue
                       last_fc = fc
                       ws = struct.unpack_from(FRAME_FMT, raw, 0)
@@ -317,13 +316,13 @@ jobs:
                   max_rx = max(rx_rise)
                   is_holding = any(s is not None for s in slots)
 
-                  if max_d >= (35.0 if is_holding else 55.0):
+                  if max_d >= (25.0 if is_holding else 40.0):
                       pts = find_touches(diff, tx_rise, rx_rise, is_holding)
                   else:
                       pts = []
 
-                  # Slow baseline drift adaptation ONLY when completely quiet (no touch & no noise)
-                  if not pts and max_d < 35.0 and min(diff) > -35.0 and max_tx < 35.0 and max_rx < 35.0:
+                  # Slow baseline drift adaptation ONLY when completely quiet
+                  if not pts and max_d < 30.0 and min(diff) > -30.0 and max_tx < 30.0 and max_rx < 30.0:
                       for i in range(MUT_N):
                           base_mut[i] = base_mut[i] * 0.992 + ws[MUT_W0 + i] * 0.008
                       for i in range(DRV):
@@ -355,10 +354,10 @@ jobs:
                               else:
                                   dragging = True
                           if dragging:
-                              if best_dist < 12.0:
-                                  alpha = 0.50
-                              elif best_dist < 45.0:
-                                  alpha = 0.50 + 0.45 * ((best_dist - 12.0) / 33.0)
+                              if best_dist < 10.0:
+                                  alpha = 0.65
+                              elif best_dist < 35.0:
+                                  alpha = 0.65 + 0.35 * ((best_dist - 10.0) / 25.0)
                               else:
                                   alpha = 1.0
                               px = int(round(alpha * px + (1.0 - alpha) * ox))
@@ -414,7 +413,6 @@ jobs:
 
                   slots = new_slots
                   was_down = is_down
-                  time.sleep(0.0015)
 
 
           if __name__ == "__main__":
@@ -422,7 +420,16 @@ jobs:
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-thp-touch.py"
 
-          # 2. High-priority systemd service starting BEFORE denial.service
+          # 2. Denial OS 3x HiDPI mobile scaling for 1440x3168 (~520 ppi) SimpleDRM display
+          mkdir -p "tail-stage/$REL/denial"
+          cat > "tail-stage/$REL/denial/outputs.conf" << 'EOF'
+          # Lenovo Legion Y70 (2026) 1440x3168 (~520 ppi) SimpleDRM 3x HiDPI (480x1056 logical)
+          Unknown-1=0,0
+          scale=Unknown-1,3
+          primary=Unknown-1
+          EOF
+
+          # 3. High-priority systemd service starting BEFORE denial.service
           mkdir -p "tail-stage/$REL/systemd/system/multi-user.target.wants"
           cat > "tail-stage/$REL/systemd/system/avr-thp-touch.service" << 'EOF'
           [Unit]
@@ -442,7 +449,7 @@ jobs:
           EOF
           ln -sf ../avr-thp-touch.service "tail-stage/$REL/systemd/system/multi-user.target.wants/avr-thp-touch.service"
 
-          # 3. Silent fallback-only avr-diag.sh so Denial OS GUI stays on screen
+          # 4. Silent fallback-only avr-diag.sh so Denial OS GUI stays on screen
           cat > "tail-stage/$REL/libexec/avr-diag.sh" << 'EOF'
           #!/bin/sh
           sleep 25
