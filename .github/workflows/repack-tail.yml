@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag14: listening ports + USB/net reachability)"
+      - name: "Repack tail.erofs (diag15: adsp full dmesg + manual adsp start retry)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -49,23 +49,19 @@ jobs:
           done
           {
             printf '\033[2J\033[H'
-            echo "=== DIAG14a: ports + routes ==="
-            ss -lntp 2>&1 | head -n 10
-            echo "--- ip a ---"; ip -br a 2>&1 | head -n 8
-            echo "--- ip r ---"; ip r 2>&1 | head -n 8
+            echo "=== DIAG15a: adsp boot dmesg (filter) ==="
+            dmesg | grep -iE "6800000|adsp|lpass|smmu|scm|q6v5|remoteproc|fastrpc|glink" | head -n 40 | cut -c1-88
           } > /dev/tty1 2>&1
           sleep 14
           {
             printf '\033[2J\033[H'
-            echo "=== DIAG14b: reach the host? ==="
-            echo "--- host usb 10.77.71.1:8123 ---"
-            curl -sS -m 5 -o /dev/null -w 'code=%{http_code} t=%{time_total}s\n' http://10.77.71.1:8123/test.txt 2>&1
-            echo "--- container 10.85.220.182:8123 ---"
-            curl -sS -m 5 -o /dev/null -w 'code=%{http_code} t=%{time_total}s\n' http://10.85.220.182:8123/test.txt 2>&1
-            echo "--- own 10.77.71.2:8123 ---"
-            curl -sS -m 5 -o /dev/null -w 'code=%{http_code} t=%{time_total}s\n' http://10.77.71.2:8123/test.txt 2>&1
-            echo "--- sshd? (port 22) ---"
-            timeout 3 sh -c 'exec 3<>/dev/tcp/127.0.0.1/22' 2>&1; echo "bash?(no dash tcp)" 
+            echo "=== DIAG15b: manual adsp start @ $(cut -d" " -f1 /proc/uptime)s ==="
+            cat /sys/class/remoteproc/remoteproc1/state 2>&1
+            echo start > /sys/class/remoteproc/remoteproc1/state 2>&1
+            echo "rc=$? state=$(cat /sys/class/remoteproc/remoteproc1/state 2>&1)"
+            sleep 8
+            echo "state now: $(cat /sys/class/remoteproc/remoteproc1/state 2>&1)"
+            dmesg | grep -iE "6800000|adsp|q6v5|smmu|scm" | tail -n 12 | cut -c1-88
           } > /dev/tty1 2>&1
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
