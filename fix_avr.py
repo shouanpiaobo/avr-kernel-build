@@ -2509,6 +2509,7 @@ NEW_CAT_GPU = """\t\t.speedbins = ADRENO_SPEEDBINS(
 \t\t),
 \t}, {
 \t\t.chip_ids = ADRENO_CHIP_IDS(0x44030a20),
+\t\t.revn = 829,
 \t\t.family = ADRENO_8XX_GEN2,
 \t\t.fw = {
 \t\t\t[ADRENO_FW_SQE] = "gen80900_sqe.fw",
