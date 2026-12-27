@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag15: adsp full dmesg + manual adsp start retry)"
+      - name: "Repack tail.erofs (diag16: adsp interrupts + firmware files)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -49,19 +49,25 @@ jobs:
           done
           {
             printf '\033[2J\033[H'
-            echo "=== DIAG15a: adsp boot dmesg (filter) ==="
-            dmesg | grep -iE "6800000|adsp|lpass|smmu|scm|q6v5|remoteproc|fastrpc|glink" | head -n 40 | cut -c1-88
+            echo "=== DIAG16a: interrupts + firmware ==="
+            echo "--- adsp firwmare ---"
+            ls -l /lib/firmware/qcom/ 2>&1 | grep -iE 'adsp' | head -n 6
+            echo "--- smp2p/pdc irqs (before) ---"
+            grep -iE 'smp2p|pdc|wdog|adsp' /proc/interrupts 2>&1 | head -n 24
+            echo "--- rproc1 ---"
+            ls /sys/class/remoteproc/remoteproc1/ 2>&1
           } > /dev/tty1 2>&1
           sleep 14
           {
             printf '\033[2J\033[H'
-            echo "=== DIAG15b: manual adsp start @ $(cut -d" " -f1 /proc/uptime)s ==="
-            cat /sys/class/remoteproc/remoteproc1/state 2>&1
+            echo "=== DIAG16b: start adsp then irq counts ==="
             echo start > /sys/class/remoteproc/remoteproc1/state 2>&1
-            echo "rc=$? state=$(cat /sys/class/remoteproc/remoteproc1/state 2>&1)"
-            sleep 8
-            echo "state now: $(cat /sys/class/remoteproc/remoteproc1/state 2>&1)"
-            dmesg | grep -iE "6800000|adsp|q6v5|smmu|scm" | tail -n 12 | cut -c1-88
+            sleep 7
+            echo "--- smp2p irqs (after) ---"
+            grep -iE 'smp2p|pdc|wdog|adsp' /proc/interrupts 2>&1 | head -n 24
+            echo "--- state ---"
+            cat /sys/class/remoteproc/remoteproc1/state 2>&1
+            dmesg | grep -iE 'adsp|6800000' | tail -n 6 | cut -c1-88
           } > /dev/tty1 2>&1
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
