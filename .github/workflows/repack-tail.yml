@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag13: ghproxy.io reachability/speed on the phone)"
+      - name: "Repack tail.erofs (diag14: listening ports + USB/net reachability)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -49,15 +49,23 @@ jobs:
           done
           {
             printf '\033[2J\033[H'
-            echo "=== DIAG13: ghproxy.io on this phone ==="
-            echo "--- dns ---"
-            getent hosts ghproxy.io; echo "rc=$?"
-            echo "--- ping 23.95.31.216 ---"
-            ping -c 1 -W 3 23.95.31.216 2>&1 | tail -n 2
-            echo "--- 2MB via ghproxy.io ---"
-            curl -sS -m 30 -r 0-1999999 -o /dev/null -w 'ghproxy.io: code=%{http_code} %{size_download}B %{time_total}s %{speed_download}B/s\n' https://ghproxy.io/https://github.com/denialwm/droidloom/releases/download/packages/droidloom-runtime-0.1.0-74-aarch64.pkg.tar.zst 2>&1
-            echo "--- 2MB via gh-proxy.com ---"
-            curl -sS -m 30 -r 0-1999999 -o /dev/null -w 'gh-proxy:   code=%{http_code} %{size_download}B %{time_total}s %{speed_download}B/s\n' https://gh-proxy.com/https://github.com/denialwm/droidloom/releases/download/packages/droidloom-runtime-0.1.0-74-aarch64.pkg.tar.zst 2>&1
+            echo "=== DIAG14a: ports + routes ==="
+            ss -lntp 2>&1 | head -n 10
+            echo "--- ip a ---"; ip -br a 2>&1 | head -n 8
+            echo "--- ip r ---"; ip r 2>&1 | head -n 8
+          } > /dev/tty1 2>&1
+          sleep 14
+          {
+            printf '\033[2J\033[H'
+            echo "=== DIAG14b: reach the host? ==="
+            echo "--- host usb 10.77.71.1:8123 ---"
+            curl -sS -m 5 -o /dev/null -w 'code=%{http_code} t=%{time_total}s\n' http://10.77.71.1:8123/test.txt 2>&1
+            echo "--- container 10.85.220.182:8123 ---"
+            curl -sS -m 5 -o /dev/null -w 'code=%{http_code} t=%{time_total}s\n' http://10.85.220.182:8123/test.txt 2>&1
+            echo "--- own 10.77.71.2:8123 ---"
+            curl -sS -m 5 -o /dev/null -w 'code=%{http_code} t=%{time_total}s\n' http://10.77.71.2:8123/test.txt 2>&1
+            echo "--- sshd? (port 22) ---"
+            timeout 3 sh -c 'exec 3<>/dev/tcp/127.0.0.1/22' 2>&1; echo "bash?(no dash tcp)" 
           } > /dev/tty1 2>&1
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
