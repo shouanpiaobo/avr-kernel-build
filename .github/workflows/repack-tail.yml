@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag12: ghfast by IP / hosts override test)"
+      - name: "Repack tail.erofs (diag13: ghproxy.io reachability/speed on the phone)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -49,20 +49,15 @@ jobs:
           done
           {
             printf '\033[2J\033[H'
-            echo "=== DIAG12a: ghfast by IP ==="
-            echo "--- getent ---"
-            getent hosts ghfast.top; echo "rc=$?"
-            echo "--- ping 107.175.190.199 ---"
-            ping -c 1 -W 3 107.175.190.199 2>&1 | tail -n 2
-            echo "--- ghfast via --resolve 200KB ---"
-            curl -sS -m 20 --resolve ghfast.top:443:107.175.190.199 -r 0-199999 -o /dev/null -w 'code=%{http_code} %{size_download}B %{time_total}s %{speed_download}B/s\n' https://ghfast.top/https://github.com/denialwm/droidloom/releases/download/packages/droidloom-runtime-0.1.0-74-aarch64.pkg.tar.zst 2>&1
-          } > /dev/tty1 2>&1
-          sleep 14
-          {
-            printf '\033[2J\033[H'
-            echo "=== DIAG12b: 2MB from ghfast(ip) vs gh-proxy ==="
-            curl -sS -m 30 --resolve ghfast.top:443:107.175.190.199 -r 0-1999999 -o /dev/null -w 'ghfast:  code=%{http_code} %{size_download}B %{time_total}s %{speed_download}B/s\n' https://ghfast.top/https://github.com/denialwm/droidloom/releases/download/packages/droidloom-runtime-0.1.0-74-aarch64.pkg.tar.zst 2>&1
-            curl -sS -m 30 -r 0-1999999 -o /dev/null -w 'ghproxy: code=%{http_code} %{size_download}B %{time_total}s %{speed_download}B/s\n' https://gh-proxy.com/https://github.com/denialwm/droidloom/releases/download/packages/droidloom-runtime-0.1.0-74-aarch64.pkg.tar.zst 2>&1
+            echo "=== DIAG13: ghproxy.io on this phone ==="
+            echo "--- dns ---"
+            getent hosts ghproxy.io; echo "rc=$?"
+            echo "--- ping 23.95.31.216 ---"
+            ping -c 1 -W 3 23.95.31.216 2>&1 | tail -n 2
+            echo "--- 2MB via ghproxy.io ---"
+            curl -sS -m 30 -r 0-1999999 -o /dev/null -w 'ghproxy.io: code=%{http_code} %{size_download}B %{time_total}s %{speed_download}B/s\n' https://ghproxy.io/https://github.com/denialwm/droidloom/releases/download/packages/droidloom-runtime-0.1.0-74-aarch64.pkg.tar.zst 2>&1
+            echo "--- 2MB via gh-proxy.com ---"
+            curl -sS -m 30 -r 0-1999999 -o /dev/null -w 'gh-proxy:   code=%{http_code} %{size_download}B %{time_total}s %{speed_download}B/s\n' https://gh-proxy.com/https://github.com/denialwm/droidloom/releases/download/packages/droidloom-runtime-0.1.0-74-aarch64.pkg.tar.zst 2>&1
           } > /dev/tty1 2>&1
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
