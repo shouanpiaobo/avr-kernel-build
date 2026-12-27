@@ -19,6 +19,8 @@ Stage 6: 5G SIM Mobile Data (mainline Modem MPSS PAS, IPA v5.5, RMTFS, IMEM SRAM
          QRTR/GLINK, PD-Mapper alor match, dmail) + ADSP PAS + SOCCP PAS & PMIC
          GLINK battery/charging status.
 """
+import base64
+import zlib
 from pathlib import Path
 
 ROOT = Path(".")
@@ -43,6 +45,10 @@ PANEL_KCONFIG = PANEL_DIR / "Kconfig"
 PANEL_MAKEFILE = PANEL_DIR / "Makefile"
 CFG = ROOT / "arch/arm64/configs/alor.config"
 DEV_CFG = ROOT / "devices/avr/kernel.config"
+MOLOKAI_ICC_C = ROOT / "drivers/interconnect/qcom/molokai.c"
+MOLOKAI_ICC_H = ROOT / "include/dt-bindings/interconnect/qcom,molokai-rpmh.h"
+ICC_KCONFIG = ROOT / "drivers/interconnect/qcom/Kconfig"
+ICC_MAKEFILE = ROOT / "drivers/interconnect/qcom/Makefile"
 
 
 def replace_once(path: Path, old: str, new: str, label: str) -> None:
@@ -1965,34 +1971,34 @@ ICC_NODES = """
 /* AVR: mainline kaanapali interconnect providers (ADSP LPASS DDR vote) */
 &soc {
 	avr_mc_virt: interconnect-mc-virt {
-		compatible = "qcom,kaanapali-mc-virt";
+		compatible = "qcom,molokai-mc-virt";
 		#interconnect-cells = <2>;
 		qcom,bcm-voters = <&apps_bcm_voter>;
 	};
 
 	avr_lpass_lpicx_noc: icc@7420000 {
-		compatible = "qcom,kaanapali-lpass-lpicx-noc";
+		compatible = "qcom,molokai-lpass-lpicx-noc";
 		reg = <0x0 0x07420000 0x0 0x44080>;
 		qcom,bcm-voters = <&apps_bcm_voter>;
 		#interconnect-cells = <2>;
 	};
 
 	avr_lpass_lpiaon_noc: icc@7400000 {
-		compatible = "qcom,kaanapali-lpass-lpiaon-noc";
+		compatible = "qcom,molokai-lpass-lpiaon-noc";
 		reg = <0x0 0x07400000 0x0 0x19080>;
 		qcom,bcm-voters = <&apps_bcm_voter>;
 		#interconnect-cells = <2>;
 	};
 
 	avr_lpass_ag_noc: icc@7f40000 {
-		compatible = "qcom,kaanapali-lpass-ag-noc";
+		compatible = "qcom,molokai-lpass-ag-noc";
 		reg = <0x0 0x07f40000 0x0 0xe080>;
 		qcom,bcm-voters = <&apps_bcm_voter>;
 		#interconnect-cells = <2>;
 	};
 
 	avr_gem_noc: icc@31100000 {
-		compatible = "qcom,kaanapali-gem-noc";
+		compatible = "qcom,molokai-gem-noc";
 		reg = <0x0 0x31100000 0x0 0x153080>;
 		qcom,bcm-voters = <&apps_bcm_voter>;
 		#interconnect-cells = <2>;
@@ -3273,5 +3279,121 @@ CONFIG_RMNET=m
 CONFIG_BATTERY_QCOM_BATTMGR=m"""
 
 replace_once(DEV_CFG, OLD_DEV_CFG, NEW_DEV_CFG, "devices/avr/kernel.config Stage 5+6 Display + Modem/IPA/QRTR/Battmgr")
+
+# 8. Stage 7b: Molokai (SM8845) interconnect driver + pstore crash log
+#    molokai.c & its dt-bindings from the upstream Molokai ICC series.
+MOLOKAI_ICC_C_B64 = (
+    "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"
+    "JMX/BRqObbM="
+)
+
+MOLOKAI_ICC_H_B64 = (
+    "eNqVkVFr2zAUhZ/jX3GhL12o4iWj6xhjkMpuahrbWRzK3oRqXccitpRJbkr/fSWbhFDWwV4EV/fTuedchWMoVtFvspQlKoskEag6"
+    "WUk03+FysVqS2eQz0ap5hXwNt0VEZoQ2/NniJxiHQTgOYAypbvSOS5CqQ1NqpbDsIIms6523d4h7C12N8MC54nveSFBaoEeh0gbw"
+    "gOZ1uPJU96Kh0NSCrbnBKy9ltetIC70hLsQg51/YM1GhXal0BzU/4ARydbLgaC/Dt1uDU6J0CVyJoZz15d7ogxRoLLiI77z2WE85"
+    "w70d/7h0F6TlUgFvnL2SGyPd+GI5f4zZiiYxo3eLSeC3FVzISgmsgLFow26TLEqyRcGSbBOvaZ5lMd2wXzRPWZov84d5wu6DC4dL"
+    "hf/xwg1RZfPsdvhDdORJKiHV1obnfxP+KXV7tTsGI2bf1pP6Z+C+c4hTVlvv9zh8yEKznLLUH/d3PtNoNPry9UOmODE3vW7bWtvv"
+    "7kw3nRcux9+Ep9cfQyfl6fvpRbx+TGh81PLIzb+Qoke+uZWh21IVvAFlqvAO"
+)
+
+MOLOKAI_ICC_C.write_bytes(zlib.decompress(base64.b64decode(MOLOKAI_ICC_C_B64)))
+MOLOKAI_ICC_H.write_bytes(zlib.decompress(base64.b64decode(MOLOKAI_ICC_H_B64)))
+
+OLD_ICC_KCONFIG = "config INTERCONNECT_QCOM_MSM8909\n"
+NEW_ICC_KCONFIG = """config INTERCONNECT_QCOM_MOLOKAI
+\ttristate "Qualcomm Molokai interconnect driver"
+\tdepends on INTERCONNECT_QCOM_RPMH_POSSIBLE
+\tdepends on ARM64 || COMPILE_TEST
+\tselect INTERCONNECT_QCOM_RPMH
+\tselect INTERCONNECT_QCOM_BCM_VOTER
+\tdefault ARCH_QCOM
+\thelp
+\t  This is a driver for the Qualcomm Network-on-Chip on molokai-based
+\t  platforms.
+
+config INTERCONNECT_QCOM_MSM8909
+"""
+replace_once(ICC_KCONFIG, OLD_ICC_KCONFIG, NEW_ICC_KCONFIG, "icc qcom Kconfig add Molokai")
+
+OLD_ICC_MK = "qnoc-msm8909-objs\t\t\t:= msm8909.o\n"
+NEW_ICC_MK = "qnoc-molokai-objs\t\t\t:= molokai.o\nqnoc-msm8909-objs\t\t\t:= msm8909.o\n"
+replace_once(ICC_MAKEFILE, OLD_ICC_MK, NEW_ICC_MK, "icc qcom Makefile qnoc-molokai-objs")
+
+OLD_ICC_MK2 = "obj-$(CONFIG_INTERCONNECT_QCOM_MSM8909) += qnoc-msm8909.o\n"
+NEW_ICC_MK2 = "obj-$(CONFIG_INTERCONNECT_QCOM_MOLOKAI) += qnoc-molokai.o\nobj-$(CONFIG_INTERCONNECT_QCOM_MSM8909) += qnoc-msm8909.o\n"
+replace_once(ICC_MAKEFILE, OLD_ICC_MK2, NEW_ICC_MK2, "icc qcom Makefile molokai obj")
+
+OLD_CFG7B = "CONFIG_BATTERY_QCOM_BATTMGR=m"
+NEW_CFG7B = """CONFIG_BATTERY_QCOM_BATTMGR=m
+CONFIG_INTERCONNECT_QCOM_MOLOKAI=y
+CONFIG_PSTORE=y
+CONFIG_PSTORE_CONSOLE=y
+CONFIG_PSTORE_RAM=y"""
+replace_once(DEV_CFG, OLD_CFG7B, NEW_CFG7B, "devices/avr/kernel.config molokai icc + pstore")
 
 print("[fix_avr] all Stage 1+2+3+4+5+6 fixes applied successfully")
