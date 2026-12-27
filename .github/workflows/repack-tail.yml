@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag45: aw88261 check, console spam suppressed)"
+      - name: "Repack tail.erofs (diag46: ASoC -2 debug)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -41,13 +41,9 @@ jobs:
           cat > "tail-stage/$REL/libexec/avr-diag.sh" << 'EOF'
           #!/bin/sh
           sleep 20
-          journalctl -k --no-pager -o short > /tmp/k44.txt 2>&1
-          grep -iE 'i2c|geni|aw88261|awinic' /tmp/k44.txt | tail -n 12 > /tmp/d44a.txt
-          grep -iE 'snd|sound|asoc|sc8280|aw88261' /tmp/k44.txt | tail -n 14 > /tmp/d44b.txt
-          {
-            echo "cards:"
-            cat /proc/asound/cards 2>&1 | head -n 6
-          } >> /tmp/d44b.txt
+          journalctl -k --no-pager -o short > /tmp/k46.txt 2>&1
+          grep -i asoc /tmp/k46.txt | tail -n 12 > /tmp/d46a.txt
+          grep -i -e aw88261 -e wcd939 -e aw88395 -e sc8280 /tmp/k46.txt | tail -n 12 > /tmp/d46b.txt
           sleep 2
           systemctl stop denial.service getty@tty1.service 2>/dev/null || true
           runuser -u han -- systemctl --user stop droidloom.service 2>/dev/null || true
@@ -58,7 +54,7 @@ jobs:
           for v in /sys/class/vtconsole/vtcon*; do
             echo 1 > "$v/bind" 2>/dev/null || true
           done
-          for f in /tmp/d44a.txt /tmp/d44b.txt; do
+          for f in /tmp/d46a.txt /tmp/d46b.txt; do
             {
               printf '\033[2J\033[H'
               head -n 14 "$f" | cut -c1-80
