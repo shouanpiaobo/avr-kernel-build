@@ -3524,4 +3524,22 @@ NEW_AW_PROBE = """\t{
 """
 replace_once(AW88261, OLD_AW_PROBE, NEW_AW_PROBE, "aw88261.c reset gpio pulse before regmap init")
 
+
+# --- fix43: aw88261 driver also accepts Awinic PID 0x2329 (our Y70 amps) ---
+OLD_AW_ID = """\tif (chip_id != AW88261_CHIP_ID) {
+\t\tdev_err(&i2c->dev, "unsupported device id = %x", chip_id);
+\t\treturn -ENXIO;
+\t}
+"""
+NEW_AW_ID = """\tif (chip_id != AW88261_CHIP_ID && chip_id != 0x2329) {
+\t\tdev_err(&i2c->dev, "unsupported device id = %x", chip_id);
+\t\treturn -ENXIO;
+\t}
+"""
+replace_once(AW88261, OLD_AW_ID, NEW_AW_ID, "aw88261.c accept PID 0x2329")
+
+OLD_AW_CID = "\taw_dev->chip_id = AW88261_CHIP_ID;\n"
+NEW_AW_CID = "\taw_dev->chip_id = chip_id;\n"
+replace_once(AW88261, OLD_AW_CID, NEW_AW_CID, "aw88261.c chip_id from read chip id")
+
 print("[fix_avr] all Stage 1+2+3+4+5+6 fixes applied successfully")
