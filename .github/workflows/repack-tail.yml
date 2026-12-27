@@ -31,16 +31,19 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag20: molokai icc + pstore)"
+      - name: "Repack tail.erofs (diag21: sensors: hexagonrpcd + steinerd)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
           REL=$(ls tail-stage | head -n 1)
           echo "Release dir: $REL"
 
+          # enable sensors=adsp for this test boot
+          echo "sensors=adsp" >> "tail-stage/$REL/phone.conf"
+
           cat > "tail-stage/$REL/libexec/avr-diag.sh" << 'EOF'
           #!/bin/sh
-          sleep 20
+          sleep 25
           systemctl stop denial.service getty@tty1.service 2>/dev/null || true
           pkill -TERM deniald boot-animation 2>/dev/null || true
           sleep 2
@@ -49,27 +52,30 @@ jobs:
           done
           {
             printf '\033[2J\033[H'
-            echo "=== DIAG20a: molokai icc ==="
-            dmesg | grep -iE "adsp|6800000|molokai|qnoc" | head -n 20 | cut -c1-88
-            echo "--- states ---"
-            for r in /sys/class/remoteproc/remoteproc*; do echo "$(basename $r): $(cat $r/name 2>/dev/null) $(cat $r/state 2>/dev/null)"; done
+            echo "=== DIAG21a: sensor packages ==="
+            pacman -Q 2>/dev/null | grep -iE 'hexagon|steiner|phonewave|sensors' | head -n 8
+            echo "--- phonewave tail-units ---"
+            ls /usr/lib/phonewave/tail-units 2>&1 | head -n 14
+            echo "--- units matching ---"
+            systemctl list-units --no-legend 'hexagon*' 'steiner*' 2>&1 | cut -c1-70 | head -n 8
           } > /dev/tty1 2>&1
           sleep 14
           {
             printf '\033[2J\033[H'
-            echo "=== DIAG20b: pstore ==="
-            echo "/sys/fs/pstore/*"
-            ls -l /sys/fs/pstore 2>&1 | head -n 6
-            for f in /sys/fs/pstore/console-ramoops*; do [ -f "$f" ] && { echo "--- $f"; tail -c 1500 "$f" | tail -n 16 | cut -c1-88; }; done
+            echo "=== DIAG21b: services ==="
+            systemctl is-active hexagonrpcd@adsp.service steinerd.service 2>&1
+            echo "--- /run/hexagonrpcd ---"
+            ls /run/hexagonrpcd 2>&1 | head -n 10
+            echo "--- journal hexagon ---"
+            journalctl -u 'hexagonrpcd*' -u 'hexagonrpcd-stock-sensors*' -n 12 --no-pager -o cat 2>&1 | cut -c1-88
           } > /dev/tty1 2>&1
           sleep 14
           {
             printf '\033[2J\033[H'
-            echo "=== DIAG20c: retry start ==="
-            echo start > /sys/class/remoteproc/remoteproc1/state 2>&1
-            sleep 7
-            for r in /sys/class/remoteproc/remoteproc*; do echo "$(basename $r): $(cat $r/name 2>/dev/null) $(cat $r/state 2>/dev/null)"; done
-            dmesg | grep -iE "adsp|6800000" | tail -n 8 | cut -c1-88
+            echo "=== DIAG21c: steinerd ==="
+            journalctl -u steinerd -n 10 --no-pager -o cat 2>&1 | cut -c1-88
+            echo "--- steinerctl list ---"
+            (steinerctl list 2>&1 | head -n 14) | cut -c1-88
           } > /dev/tty1 2>&1
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
