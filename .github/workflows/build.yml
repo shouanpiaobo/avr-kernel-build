@@ -207,16 +207,21 @@ jobs:
                 echo 'Server = http://mirror.archlinuxarm.org/$arch/$repo'
               } > /etc/pacman.d/mirrorlist
               echo "mirrorlist: rewritten"
-            fi
-            i=0
-            while ! ping -c 1 -W 2 223.5.5.5 >/dev/null 2>&1; do i=$((i+1)); [ "$i" -ge 45 ] && break; sleep 2; done
-            echo "net: waited $i tries"
-            if [ ! -f /var/lib/pacman/sync/core.db ]; then
-              timeout 300 pacman -Sy --noconfirm
-              echo "pacman -Sy rc=$?"
             else
-              echo "core.db already synced"
+              echo "mirrorlist: already swapped"
             fi
+            if [ -f /etc/pacman.d/droidloom.conf ] && ! grep -q ghfast.top /etc/pacman.d/droidloom.conf; then
+              cp -a /etc/pacman.d/droidloom.conf /etc/pacman.d/droidloom.conf.avr-orig
+              sed -i 's#^CacheServer = https://github.com/#CacheServer = https://ghfast.top/https://github.com/#' /etc/pacman.d/droidloom.conf
+              echo "droidloom.conf: CacheServer -> ghfast proxy"
+            fi
+            if [ -f /var/lib/pacman/db.lck ] && ! pgrep -x pacman >/dev/null 2>&1; then
+              rm -f /var/lib/pacman/db.lck
+              echo "db.lck: removed"
+            fi
+            echo "--- droidloom.conf ---"
+            grep -E "^ *(Server|CacheServer)" /etc/pacman.d/droidloom.conf 2>&1
+            echo "--- sync ---"
             ls -l /var/lib/pacman/sync/ 2>&1 | head -n 8
           } > "$LOG" 2>&1
           EOF
