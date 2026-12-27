@@ -1976,6 +1976,27 @@ ICC_NODES = """
 		qcom,bcm-voters = <&apps_bcm_voter>;
 		#interconnect-cells = <2>;
 	};
+
+	avr_lpass_lpiaon_noc: icc@7400000 {
+		compatible = "qcom,kaanapali-lpass-lpiaon-noc";
+		reg = <0x0 0x07400000 0x0 0x19080>;
+		qcom,bcm-voters = <&apps_bcm_voter>;
+		#interconnect-cells = <2>;
+	};
+
+	avr_lpass_ag_noc: icc@7f40000 {
+		compatible = "qcom,kaanapali-lpass-ag-noc";
+		reg = <0x0 0x07f40000 0x0 0xe080>;
+		qcom,bcm-voters = <&apps_bcm_voter>;
+		#interconnect-cells = <2>;
+	};
+
+	avr_gem_noc: icc@31100000 {
+		compatible = "qcom,kaanapali-gem-noc";
+		reg = <0x0 0x31100000 0x0 0x153080>;
+		qcom,bcm-voters = <&apps_bcm_voter>;
+		#interconnect-cells = <2>;
+	};
 };
 """
 
