@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag32: why no sound card)"
+      - name: "Repack tail.erofs (diag33: wsa_macro probe trace)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -41,29 +41,13 @@ jobs:
           cat > "tail-stage/$REL/libexec/avr-diag.sh" << 'EOF'
           #!/bin/sh
           sleep 25
-          {
-            echo "=== DIAG32a: sound/snd dmesg ==="
-            dmesg | grep -iE 'sound|snd|asoc|sndcard|card' | grep -v servicemanager | tail -n 30 | cut -c1-84
-          } > /tmp/diag32.txt 2>&1
-          sleep 2
-          {
-            echo "=== DIAG32b: platform devices ==="
-            ls /sys/bus/platform/devices 2>/dev/null | grep -iE 'sound|snd|codec|wcd|wsa|swr|lpass|q6|gpr|apr' | head -n 18
-            echo "--- drivers ---"
-            ls /sys/bus/platform/drivers 2>/dev/null | grep -iE 'sound|snd|asoc|q6|gpr|apr|lpass' | head -n 14
-            echo "--- sound dev driver ---"
-            readlink /sys/bus/platform/devices/sound/driver 2>&1 | xargs -r basename
-          } >> /tmp/diag32.txt 2>&1
-          sleep 2
-          {
-            echo "=== DIAG32c: codec bind ==="
-            for d in /sys/bus/soundwire/devices/*; do echo "$(basename $d) => $(readlink $d/driver 2>&1 | xargs -r basename)"; done | head -n 8
-            echo "--- asound ---"
-            ls /proc/asound 2>&1 | head -n 8
-            cat /proc/asound/cards 2>&1 | head -n 6
-            echo "--- gpr device ---"
-            ls /sys/bus/platform/devices 2>/dev/null | grep -iE 'gpr|apr|6800000' | head -n 10
-          } >> /tmp/diag32.txt 2>&1
+          dmesg > /tmp/dm33.txt 2>&1
+          n=$(grep -n 'wsa_macro_probe' /tmp/dm33.txt | head -n 1 | cut -d: -f1)
+          if [ -n "$n" ]; then
+            sed -n "$((n-28)),$((n+52))p" /tmp/dm33.txt > /tmp/d33.txt
+          else
+            grep -iE 'warning|call trace|asoc|snd|wsa' /tmp/dm33.txt > /tmp/d33.txt
+          fi
           sleep 2
           systemctl stop denial.service getty@tty1.service 2>/dev/null || true
           pkill -TERM deniald boot-animation 2>/dev/null || true
@@ -71,20 +55,13 @@ jobs:
           for v in /sys/class/vtconsole/vtcon*; do
             echo 1 > "$v/bind" 2>/dev/null || true
           done
-          {
-            printf '\033[2J\033[H'
-            sed -n '1,22p' /tmp/diag32.txt | cut -c1-84
-          } > /dev/tty1 2>&1
-          sleep 14
-          {
-            printf '\033[2J\033[H'
-            sed -n '23,50p' /tmp/diag32.txt | cut -c1-84
-          } > /dev/tty1 2>&1
-          sleep 14
-          {
-            printf '\033[2J\033[H'
-            sed -n '51,80p' /tmp/diag32.txt | cut -c1-84
-          } > /dev/tty1 2>&1
+          for r in 1 26 51 76; do
+            {
+              printf '\033[2J\033[H'
+              sed -n "${r},$((r+24))p" /tmp/d33.txt | cut -c1-84
+            } > /dev/tty1 2>&1
+            sleep 14
+          done
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
 
