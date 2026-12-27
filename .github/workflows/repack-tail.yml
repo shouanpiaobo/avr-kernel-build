@@ -31,12 +31,47 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag10: store-init log + droidloom.conf + ghfast reachability)"
+      - name: "Repack tail.erofs (diag11: unconditional droidloom rewrite + proxy probes)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
           REL=$(ls tail-stage | head -n 1)
           echo "Release dir: $REL"
+
+          cat > "tail-stage/$REL/libexec/avr-store-init.sh" << 'EOF'
+          #!/bin/sh
+          LOG=/run/avr-store.log
+          {
+            echo "=== avr-store-init: $(date) ==="
+            if grep -q mirror.archlinuxarm.org /etc/pacman.d/mirrorlist 2>/dev/null; then
+              cp -a /etc/pacman.d/mirrorlist /etc/pacman.d/mirrorlist.avr-orig
+              {
+                echo "# AVR: fast mirrors (Tsinghua, USTC), falling back to the official one"
+                echo 'Server = https://mirrors.tuna.tsinghua.edu.cn/archlinuxarm/$arch/$repo'
+                echo 'Server = https://mirrors.ustc.edu.cn/archlinuxarm/$arch/$repo'
+                echo 'Server = http://mirror.archlinuxarm.org/$arch/$repo'
+              } > /etc/pacman.d/mirrorlist
+              echo "mirrorlist: rewritten"
+            fi
+            cp -a /etc/pacman.d/droidloom.conf /etc/pacman.d/droidloom.conf.avr-orig 2>/dev/null
+            {
+              echo "[droidloom]"
+              echo "SigLevel = Never"
+              echo "Server = https://denialwm.github.io/droidloom/aarch64"
+              echo "Server = https://ghproxy.net/https://github.com/denialwm/droidloom/releases/download/packages"
+              echo "Server = https://ghfast.top/https://github.com/denialwm/droidloom/releases/download/packages"
+              echo "Server = https://github.com/denialwm/droidloom/releases/download/packages"
+            } > /etc/pacman.d/droidloom.conf
+            echo "droidloom.conf: rewritten every boot"
+            if [ -f /var/lib/pacman/db.lck ] && ! pgrep -x pacman >/dev/null 2>&1; then
+              rm -f /var/lib/pacman/db.lck
+              echo "db.lck: removed"
+            fi
+            echo "--- droidloom.conf ---"
+            grep -E "^ *(Server|CacheServer)" /etc/pacman.d/droidloom.conf 2>&1
+          } > "$LOG" 2>&1
+          EOF
+          chmod 755 "tail-stage/$REL/libexec/avr-store-init.sh"
 
           cat > "tail-stage/$REL/libexec/avr-diag.sh" << 'EOF'
           #!/bin/sh
@@ -49,23 +84,22 @@ jobs:
           done
           {
             printf '\033[2J\033[H'
-            echo "=== DIAG10a: store-init log ==="
-            cat /run/avr-store.log 2>&1 | head -n 20
-            echo "--- droidloom.conf now ---"
+            echo "=== DIAG11a: store-init log + droidloom.conf ==="
+            cat /run/avr-store.log 2>&1 | head -n 16
+            echo "--- droidloom.conf ---"
             grep -vE '^ *#' /etc/pacman.d/droidloom.conf 2>&1
-            echo "--- sync ---"; ls /var/lib/pacman/sync 2>&1 | head -n 8
-            echo "--- pkg cache partials ---"; ls /var/cache/pacman/pkg 2>&1 | grep -i '\.part\|droidloom' | head -n 6
           } > /dev/tty1 2>&1
           sleep 14
           {
             printf '\033[2J\033[H'
-            echo "=== DIAG10b: reachability from phone ==="
-            echo "--- github.io asset (expect 404) ---"
-            curl -s -m 12 -o /dev/null -w 'githubio: %{http_code} %{time_total}s\n' https://denialwm.github.io/droidloom/aarch64/droidloom-runtime-0.1.0-74-aarch64.pkg.tar.zst 2>&1
-            echo "--- ghfast proxy 200KB ---"
-            curl -s -m 25 -r 0-200000 -o /dev/null -w 'ghfast: %{http_code} %{size_download}B %{time_total}s %{speed_download}B/s\n' https://ghfast.top/https://github.com/denialwm/droidloom/releases/download/packages/droidloom-runtime-0.1.0-74-aarch64.pkg.tar.zst 2>&1
-            echo "--- ghproxy.net 200KB ---"
-            curl -s -m 25 -r 0-200000 -o /dev/null -w 'ghproxy: %{http_code} %{size_download}B %{time_total}s %{speed_download}B/s\n' https://ghproxy.net/https://github.com/denialwm/droidloom/releases/download/packages/droidloom-runtime-0.1.0-74-aarch64.pkg.tar.zst 2>&1
+            echo "=== DIAG11b: proxies on this phone ==="
+            for p in ghproxy.net ghfast.top gh-proxy.com github.moeyy.xyz hub.gitmirror.com; do
+              a=$(getent ahostsv4 "$p" 2>/dev/null | head -n 1 | awk '{print $1}')
+              r=$(curl -sS -m 12 -r 0-100000 -o /dev/null -w '%{http_code} %{size_download}B %{time_total}s' "https://$p/https://github.com/denialwm/droidloom/releases/download/packages/droidloom-runtime-0.1.0-74-aarch64.pkg.tar.zst" 2>&1 | tail -n 1)
+              echo "$p [$a] $r" | cut -c1-88
+            done
+            echo "--- direct github ---"
+            curl -sS -m 10 -o /dev/null -w 'github: %{http_code} %{time_total}s\n' https://github.com/denialwm/droidloom 2>&1
           } > /dev/tty1 2>&1
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
