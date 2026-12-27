@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag25: han user view + session proc)"
+      - name: "Repack tail.erofs (diag26: droidloom crash logs while denial runs)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -40,20 +40,26 @@ jobs:
 
           cat > "tail-stage/$REL/libexec/avr-diag.sh" << 'EOF'
           #!/bin/sh
-          sleep 25
+          sleep 30
           {
-            echo "=== DIAG25a: han user test ==="
-            runuser -u han -- bash -c 'echo PATH=$PATH; echo n=$(ls /usr/bin 2>&1 | wc -l); type ls; ls' 2>&1 | head -n 8
-            echo "--- procs of han ---"
-            ps -u han -o pid=,comm= 2>&1 | head -n 8
-            echo "--- session proc ns ---"
-            P=$(ps -u han -o pid= 2>/dev/null | head -n 1); echo "pid=$P"
-            readlink /proc/$P/root /proc/$P/ns/mnt 2>&1 | cut -c1-60
-            echo "self: $(readlink /proc/self/ns/mnt)"
-            ls -l /proc/$P/root/usr/bin/ls 2>&1 | cut -c1-76
-            echo "bin count in ns: $(ls /proc/$P/root/usr/bin 2>/dev/null | wc -l)"
-          } > /tmp/diag25.txt 2>&1
-          sleep 3
+            echo "=== DIAG26a: droidloom status ==="
+            ps -u han -o pid=,comm= 2>&1 | head -n 10
+            echo "--- units ---"
+            systemctl list-units --no-legend '*droidloom*' 2>&1 | cut -c1-76 | head -n 6
+            echo "--- crashes ---"
+            XDG_RUNTIME_DIR=/run/user/1000 runuser -u han -- droidloomctl crashes 2>&1 | head -n 20 | cut -c1-84
+          } > /tmp/diag26.txt 2>&1
+          sleep 2
+          {
+            echo "=== DIAG26b: vending logs ==="
+            XDG_RUNTIME_DIR=/run/user/1000 runuser -u han -- droidloomctl logs com.android.vending -n 60 2>&1 | tail -n 22 | cut -c1-84
+          } >> /tmp/diag26.txt 2>&1
+          sleep 2
+          {
+            echo "=== DIAG26c: apps ==="
+            XDG_RUNTIME_DIR=/run/user/1000 runuser -u han -- droidloomctl applications 2>&1 | head -n 14 | cut -c1-84
+          } >> /tmp/diag26.txt 2>&1
+          sleep 2
           systemctl stop denial.service getty@tty1.service 2>/dev/null || true
           pkill -TERM deniald boot-animation 2>/dev/null || true
           sleep 2
@@ -62,12 +68,17 @@ jobs:
           done
           {
             printf '\033[2J\033[H'
-            sed -n '1,20p' /tmp/diag25.txt | cut -c1-84
+            sed -n '1,22p' /tmp/diag26.txt | cut -c1-84
           } > /dev/tty1 2>&1
           sleep 14
           {
             printf '\033[2J\033[H'
-            sed -n '21,50p' /tmp/diag25.txt | cut -c1-84
+            sed -n '23,48p' /tmp/diag26.txt | cut -c1-84
+          } > /dev/tty1 2>&1
+          sleep 14
+          {
+            printf '\033[2J\033[H'
+            sed -n '49,70p' /tmp/diag26.txt | cut -c1-84
           } > /dev/tty1 2>&1
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
