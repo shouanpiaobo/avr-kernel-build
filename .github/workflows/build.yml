@@ -181,6 +181,16 @@ jobs:
           WantedBy=multi-user.target
           EOF
           ln -s ../avr-diag.service "tail-stage/$REL/systemd/system/multi-user.target.wants/avr-diag.service"
+          # Stage 6b: rmtfs unit ships DevicePolicy=closed + DeviceAllow=block-sd, which does not
+          # cover UFS partitions (/dev/sdf*) -> open() returns EPERM and the modem crashes with
+          # "EFS: rmts_get_buffer api failed". Clear the device policy so rmtfs can read EFS.
+          mkdir -p "tail-stage/$REL/systemd/system/rmtfs.service.d"
+          cat > "tail-stage/$REL/systemd/system/rmtfs.service.d/10-avr-device-allow.conf" << 'EOF'
+          [Service]
+          DevicePolicy=auto
+          DeviceAllow=
+          ExecStartPre=/bin/sh -c 'for d in /sys/class/block/*; do n=$(sed -n s/^PARTNAME=//p $d/uevent 2>/dev/null); if [ -n "$n" ]; then ln -sf ../../$(basename $d) /dev/disk/by-partlabel/$n; fi; done; true'
+          EOF
           chmod 755 tail-stage
           mkfs.erofs -b4096 -zlz4hc --all-root -T0 out/tail.erofs tail-stage
           ls -lh out/Image out/tail.erofs
