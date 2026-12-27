@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag44: aw88261 reset pulse + sound check)"
+      - name: "Repack tail.erofs (diag45: aw88261 check, console spam suppressed)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -50,8 +50,11 @@ jobs:
           } >> /tmp/d44b.txt
           sleep 2
           systemctl stop denial.service getty@tty1.service 2>/dev/null || true
-          pkill -TERM deniald boot-animation 2>/dev/null || true
+          runuser -u han -- systemctl --user stop droidloom.service 2>/dev/null || true
+          pkill -TERM deniald boot-animation droidloomd 2>/dev/null || true
           sleep 2
+          dmesg -n 1
+          echo 1 > /proc/sys/kernel/printk 2>/dev/null || true
           for v in /sys/class/vtconsole/vtcon*; do
             echo 1 > "$v/bind" 2>/dev/null || true
           done
