@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (fix attempt2: early symlinks, no file writes)"
+      - name: "Repack tail.erofs (fix attempt3: early symlinks, exit 0)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -42,7 +42,7 @@ jobs:
           mkdir -p "tail-stage/$REL/systemd/system/rmtfs.service.d"
           cat > "tail-stage/$REL/systemd/system/rmtfs.service.d/10-avr-early-efs.conf" << 'EOF'
           [Service]
-          ExecStartPre=/bin/sh -c 'mkdir -p /dev/disk/by-partlabel; for d in /sys/class/block/*; do n=$(sed -n s/^PARTNAME=//p $d/uevent 2>/dev/null); [ -n "$n" ] && ln -sf ../../$(basename $d) /dev/disk/by-partlabel/$n; done'
+          ExecStartPre=/bin/sh -c 'mkdir -p /dev/disk/by-partlabel; for d in /sys/class/block/*; do n=$(sed -n s/^PARTNAME=//p $d/uevent 2>/dev/null); if [ -n "$n" ]; then ln -sf ../../$(basename $d) /dev/disk/by-partlabel/$n; fi; done; true'
           EOF
 
           # 2. diag: show whether the modem survived after early symlink creation
