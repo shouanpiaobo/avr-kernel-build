@@ -31,45 +31,45 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag9: repo URLs + full pacman -Sy log)"
+      - name: "Repack tail.erofs (fix25: keep mirror swap, drop boot pacman -Sy, clean stale db.lck)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
           REL=$(ls tail-stage | head -n 1)
           echo "Release dir: $REL"
 
-          cat > "tail-stage/$REL/libexec/avr-diag.sh" << 'EOF'
+          cat > "tail-stage/$REL/libexec/avr-store-init.sh" << 'EOF'
           #!/bin/sh
-          sleep 20
-          systemctl stop denial.service getty@tty1.service 2>/dev/null || true
-          pkill -TERM deniald boot-animation 2>/dev/null || true
-          sleep 2
-          for v in /sys/class/vtconsole/vtcon*; do
-            echo 1 > "$v/bind" 2>/dev/null || true
-          done
+          LOG=/run/avr-store.log
           {
-            printf '\033[2J\033[H'
-            echo "=== DIAG9a: REPO URLS ==="
-            echo "--- mirrorlist servers ---"
-            grep -m 2 '^ *Server' /etc/pacman.d/mirrorlist 2>&1
-            echo "--- denial.conf ---"
-            grep -v '^ *#' /etc/pacman.d/denial.conf 2>&1 | head -n 10
-            echo "--- phonewave ---"
-            grep -v '^ *#' /etc/pacman.d/phonewave-noextract.conf 2>&1 | head -n 8
-            echo "--- droidloom ---"
-            grep -v '^ *#' /etc/pacman.d/droidloom.conf 2>&1 | head -n 8
-          } > /dev/tty1 2>&1
-          ( timeout 100 pacman -Sy --noconfirm > /tmp/pacsy.log 2>&1; echo "rc=$?" >> /tmp/pacsy.log ) &
-          sleep 30
-          {
-            printf '\033[2J\033[H'
-            echo "=== DIAG9b: pacman -Sy log ==="
-            tail -n 16 /tmp/pacsy.log 2>&1
-            echo "--- sync dbs ---"
-            ls /var/lib/pacman/sync/ 2>&1 | head -n 10
-          } > /dev/tty1 2>&1
+            echo "=== avr-store-init: $(date) ==="
+            if grep -q mirror.archlinuxarm.org /etc/pacman.d/mirrorlist 2>/dev/null; then
+              cp -a /etc/pacman.d/mirrorlist /etc/pacman.d/mirrorlist.avr-orig
+              {
+                echo "# AVR: fast mirrors (Tsinghua, USTC), falling back to the official one"
+                echo 'Server = https://mirrors.tuna.tsinghua.edu.cn/archlinuxarm/$arch/$repo'
+                echo 'Server = https://mirrors.ustc.edu.cn/archlinuxarm/$arch/$repo'
+                echo 'Server = http://mirror.archlinuxarm.org/$arch/$repo'
+              } > /etc/pacman.d/mirrorlist
+              echo "mirrorlist: rewritten"
+            else
+              echo "mirrorlist: already swapped"
+            fi
+            if [ -f /var/lib/pacman/db.lck ]; then
+              if pgrep -x pacman >/dev/null 2>&1; then
+                echo "db.lck present and pacman is running, leaving it"
+              else
+                rm -f /var/lib/pacman/db.lck
+                echo "db.lck: stale lock removed"
+              fi
+            else
+              echo "db.lck: absent"
+            fi
+            echo "sync dbs:"
+            ls -l /var/lib/pacman/sync/ 2>&1 | head -n 8
+          } > "$LOG" 2>&1
           EOF
-          chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
+          chmod 755 "tail-stage/$REL/libexec/avr-store-init.sh"
 
           chmod 755 tail-stage
           mkfs.erofs -b4096 -zlz4hc --all-root -T0 out/tail.erofs tail-stage
