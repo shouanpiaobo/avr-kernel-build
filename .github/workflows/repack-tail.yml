@@ -31,15 +31,14 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag21: sensors: hexagonrpcd + steinerd)"
+      - name: "Repack tail.erofs (diag22: fastrpc node + sensors)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
           REL=$(ls tail-stage | head -n 1)
           echo "Release dir: $REL"
 
-          # enable sensors=adsp for this test boot
-          echo "sensors=adsp" >> "tail-stage/$REL/phone.conf"
+          grep -q '^sensors=adsp' "tail-stage/$REL/phone.conf" || echo "sensors=adsp" >> "tail-stage/$REL/phone.conf"
 
           cat > "tail-stage/$REL/libexec/avr-diag.sh" << 'EOF'
           #!/bin/sh
@@ -52,29 +51,23 @@ jobs:
           done
           {
             printf '\033[2J\033[H'
-            echo "=== DIAG21a: sensor packages ==="
-            pacman -Q 2>/dev/null | grep -iE 'hexagon|steiner|phonewave|sensors' | head -n 8
-            echo "--- phonewave tail-units ---"
-            ls /usr/lib/phonewave/tail-units 2>&1 | head -n 14
-            echo "--- units matching ---"
-            systemctl list-units --no-legend 'hexagon*' 'steiner*' 2>&1 | cut -c1-70 | head -n 8
-          } > /dev/tty1 2>&1
-          sleep 14
-          {
-            printf '\033[2J\033[H'
-            echo "=== DIAG21b: services ==="
+            echo "=== DIAG22a: fastrpc node ==="
+            ls -l /dev/fastrpc* 2>&1 | head -n 4
+            echo "--- dmesg fastrpc/rpmsg ---"
+            dmesg | grep -iE "fastrpc|rpmsg" | tail -n 12 | cut -c1-88
+            echo "--- services ---"
             systemctl is-active hexagonrpcd@adsp.service steinerd.service 2>&1
-            echo "--- /run/hexagonrpcd ---"
-            ls /run/hexagonrpcd 2>&1 | head -n 10
-            echo "--- journal hexagon ---"
-            journalctl -u 'hexagonrpcd*' -u 'hexagonrpcd-stock-sensors*' -n 12 --no-pager -o cat 2>&1 | cut -c1-88
           } > /dev/tty1 2>&1
           sleep 14
           {
             printf '\033[2J\033[H'
-            echo "=== DIAG21c: steinerd ==="
-            journalctl -u steinerd -n 10 --no-pager -o cat 2>&1 | cut -c1-88
-            echo "--- steinerctl list ---"
+            echo "=== DIAG22b: hexagonrpcd ==="
+            journalctl -u 'hexagonrpcd*' -n 12 --no-pager -o cat 2>&1 | cut -c1-88
+          } > /dev/tty1 2>&1
+          sleep 14
+          {
+            printf '\033[2J\033[H'
+            echo "=== DIAG22c: steinerctl list ==="
             (steinerctl list 2>&1 | head -n 14) | cut -c1-88
           } > /dev/tty1 2>&1
           EOF
