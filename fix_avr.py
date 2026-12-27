@@ -1479,7 +1479,9 @@ OLD_DTSI_INC = """#include <dt-bindings/clock/qcom,aop-qmp.h>"""
 NEW_DTSI_INC = """#include <dt-bindings/clock/qcom,aop-qmp.h>
 #include <dt-bindings/power/qcom,rpmhpd.h>
 #include <dt-bindings/clock/qcom,dsi-phy-28nm.h>
-#include <dt-bindings/firmware/qcom,scm.h>"""
+#include <dt-bindings/firmware/qcom,scm.h>
+#include <dt-bindings/soc/qcom,gpr.h>
+#include <dt-bindings/sound/qcom,q6dsp-lpass-ports.h>"""
 
 replace_once(DTSI, OLD_DTSI_INC, NEW_DTSI_INC, "alor.dtsi include qcom,rpmhpd.h, dsi-phy, and qcom,scm.h")
 
@@ -2008,6 +2010,18 @@ NEW_ADSP_PAS = """\tadsp_pas: remoteproc-adsp@06800000 {
 \t\t};
 \t};"""
 
+# 4c1b. Stage 8: audio GPR child (q6apm/q6prm) under the ADSP glink-edge
+GPR_B64 = (
+    "eNqtU11LwzAUfa6/IlTwaWVt0SFzDgcVKThXJj6HLAkzmCZZ0g1R/O8m/VyxfjyYl0tyz73nnntaz/O8rdLg/cRzB8tcoYJtOAXX"
+    "wN/Z68hm/asqW905Ey8BfkZCUG4cDBGjIFLK9HBE5ogJm5/dZWuYrJaL9AGmCVwkj9n8GMhEQUXhOs0uohjEYZM9RYRoakyAKS+Z"
+    "ZlGbMuyNdu+upO44QSqfAkP1gWF6EzXChpSV2GZmT9NtM+wiW8LlKnm6v4VpmjScllTuBQkIYn1mr9OitCwoLpgUQavfRwczRnvC"
+    "pD+qsfYAPzf52K2uykFF/EZEpWJDLdMUlMG0Or4VEnCF7K4cuNU0OHK7RO+jT1jS/ZGsT8Nknu/L5mfuO4DGXkH4GoVhZMNlOO+E"
+    "f4GcO0hnuhuqP9xuovSRpfHPllrskKXZetDS/zXNcmM8BZhLbP8QKQotOaf6l3Xaqtq7svDYvbpT41w8tKQqfALuNPvD"
+)
+_gpr = zlib.decompress(base64.b64decode(GPR_B64)).decode()
+NEW_ADSP_PAS = NEW_ADSP_PAS.replace(	"\t\t\t};\n\t\t};\n\t};",
+	"\t\t\t};\n" + _gpr + "\n\t\t};\n\t};")
+
 replace_once(DTSI, OLD_ADSP_PAS, NEW_ADSP_PAS, "alor.dtsi mainline ADSP PAS")
 
 # 4c3. AVR: mainline kaanapali ICC providers so the ADSP can vote LPASS -> EBI
@@ -2053,6 +2067,45 @@ ICC_NODES = """
 _dts = DTS.read_text(encoding="utf-8")
 if "avr_lpass_lpicx_noc" not in _dts:
     DTS.write_text(_dts + ICC_NODES, encoding="utf-8")
+
+# 4c4. Stage 8: audio SoC block (LPASS macros + SWRs) and sound card / codec
+AUDIO_DTS_B64 = (
+    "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"
+)
+_audio = zlib.decompress(base64.b64decode(AUDIO_DTS_B64)).decode()
+_dts = DTS.read_text(encoding="utf-8")
+if "avr_audio_1p8" not in _dts:
+    DTS.write_text(_dts + _audio, encoding="utf-8")
 
 OLD_SOCCP_PAS = """\tsoccp_pas: remoteproc-soccp@a3380000 {
 \t\tcompatible = "qcom,alor-soccp-pas";
