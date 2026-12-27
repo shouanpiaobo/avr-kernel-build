@@ -31,17 +31,18 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag6: rmtfs sandbox props + dd outside service)"
+      - name: "Repack tail.erofs (fix7: rmtfs DevicePolicy override -> allow block devices)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
           REL=$(ls tail-stage | head -n 1)
           echo "Release dir: $REL"
 
-          # keep the early symlink drop-in (harmless, third-party links already verified)
           mkdir -p "tail-stage/$REL/systemd/system/rmtfs.service.d"
-          cat > "tail-stage/$REL/systemd/system/rmtfs.service.d/10-avr-early-efs.conf" << 'EOF'
+          cat > "tail-stage/$REL/systemd/system/rmtfs.service.d/10-avr-device-allow.conf" << 'EOF'
           [Service]
+          DevicePolicy=auto
+          DeviceAllow=
           ExecStartPre=/bin/sh -c 'mkdir -p /dev/disk/by-partlabel; k=0; for d in /sys/class/block/*; do n=$(sed -n s/^PARTNAME=//p $d/uevent 2>/dev/null); if [ -n "$n" ]; then ln -sf ../../$(basename $d) /dev/disk/by-partlabel/$n; k=$((k+1)); fi; done; true'
           EOF
 
@@ -56,18 +57,16 @@ jobs:
           done
           {
             printf '\033[2J\033[H'
-            echo "=== DIAG6a: rmtfs sandbox props ==="
-            systemctl show rmtfs -p DevicePolicy -p DeviceAllow -p PrivateDevices -p ProtectSystem -p ProtectHome -p ProtectKernelTunables -p RestrictFileSystems -p RestrictAddressFamilies -p ReadOnlyPaths -p ReadWritePaths -p CapabilityBoundingSet 2>&1
-            echo "--- dd outside service (diag context) ---"
-            dd if=/dev/disk/by-partlabel/modemst1 of=/dev/null bs=512 count=1 2>&1 | tail -n 2
+            echo "=== DIAG7: rmtfs device policy override ==="
+            echo "uptime=$(cut -d" " -f1 /proc/uptime)"
+            echo "--- rmtfs props ---"
+            systemctl show rmtfs -p DevicePolicy -p DeviceAllow -p ActiveState -p ExecMainStatus 2>&1
+            echo "--- journal -b rmtfs ---"
+            timeout 5 journalctl -b -u rmtfs --no-pager 2>&1 | tail -n 10
             echo "--- remoteproc ---"
             for r in /sys/class/remoteproc/remoteproc*; do echo "$(basename $r): $(cat $r/name 2>/dev/null) $(cat $r/state 2>/dev/null)"; done
-          } > /dev/tty1 2>&1
-          sleep 14
-          {
-            printf '\033[2J\033[H'
-            echo "=== DIAG6b: systemctl cat rmtfs ==="
-            systemctl cat rmtfs.service 2>&1 | head -n 45
+            echo "--- dmesg modem ---"
+            dmesg | grep -iE "remoteproc|modem|efs" | tail -n 10 | cut -c1-88
           } > /dev/tty1 2>&1
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
