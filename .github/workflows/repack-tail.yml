@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: Repack tail.erofs (RMTFS / EFS / QRTR diagnostic on tty1)
+      - name: "Repack tail.erofs (diag2: rmtfs journal + remoteproc + modem/adsp dmesg)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -49,23 +49,23 @@ jobs:
           done
           {
             printf '\033[2J\033[H'
-            echo "=== RMTFS / EFS / QRTR DIAG ==="
-            echo "--- rmtfs unit ---"
-            systemctl status rmtfs --no-pager 2>&1 | head -n 8
-            echo "--- units rmt/qrtr/modem ---"
-            systemctl list-units --all 2>/dev/null | grep -iE "rmt|qrtr|modem" | head -n 6
-            echo "--- ps ---"
-            ps aux 2>/dev/null | grep -iE "rmtfs|qrtr" | grep -v grep
-            echo "--- /dev/modemst* fsg fsc ---"
-            ls -l /dev/modemst* /dev/fsg* /dev/fsc* 2>&1 | head -n 8
-            echo "--- partlabel ---"
-            ls /dev/disk/by-partlabel 2>/dev/null | tr '\n' ' '; echo
-            echo "--- qrtr ---"
-            (command -v qrtr >/dev/null && timeout 2 qrtr) 2>&1 | head -n 12
-            echo "--- dmesg rmtfs/efs/qrtr ---"
-            dmesg | grep -iE "rmtfs|efs|modemst|qrtr|SDI" | tail -n 16 | cut -c1-88
-            echo "--- firmware ---"
-            ls /lib/firmware/qcom 2>/dev/null | grep -iE "modem|adsp|mba" | head -n 8
+            echo "=== DIAG2a: RMTFS / UNITS / REMOTEPROC ==="
+            echo "--- journal rmtfs ---"
+            timeout 5 journalctl -u rmtfs -n 18 --no-pager -o cat 2>&1 | tail -n 18 | cut -c1-88
+            echo "--- rmtfs mem dev ---"
+            ls -l /dev/qcom_rmtfs* /dev/rmtfs* 2>&1 | head -n 6
+            echo "--- units ---"
+            systemctl list-units --all 2>/dev/null | grep -iE "rmtfs|pd-|mapper|qrtr|dmail|modem" | head -n 8 | cut -c1-88
+            echo "--- remoteproc ---"
+            for r in /sys/class/remoteproc/remoteproc*; do echo "$(basename $r): $(cat $r/name 2>/dev/null) $(cat $r/state 2>/dev/null)"; done
+          } > /dev/tty1 2>&1
+          sleep 14
+          {
+            printf '\033[2J\033[H'
+            echo "=== DIAG2b: DMESG q6v5/adsp/modem/glink/rmt ==="
+            dmesg | grep -iE "q6v5|adsp|modem|glink|rmtfs|rmts|qrtr|smp2p|ipa|efs" | tail -n 30 | cut -c1-88
+            echo "--- dmesg tail ---"
+            dmesg | tail -n 5 | cut -c1-88
           } > /dev/tty1 2>&1
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
