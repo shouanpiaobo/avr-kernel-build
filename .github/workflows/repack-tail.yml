@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (fix attempt: early by-partlabel symlinks before rmtfs)"
+      - name: "Repack tail.erofs (fix attempt2: early symlinks, no file writes)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -42,7 +42,7 @@ jobs:
           mkdir -p "tail-stage/$REL/systemd/system/rmtfs.service.d"
           cat > "tail-stage/$REL/systemd/system/rmtfs.service.d/10-avr-early-efs.conf" << 'EOF'
           [Service]
-          ExecStartPre=/bin/sh -c 'mkdir -p /dev/disk/by-partlabel; for d in /sys/class/block/*; do n=$(sed -n s/^PARTNAME=//p $d/uevent 2>/dev/null); [ -n "$n" ] && ln -sf ../../$(basename $d) /dev/disk/by-partlabel/$n; done; echo "avr-early-efs: $(cut -d" " -f1 /proc/uptime)s" > /run/avr-early.log; ls -l /dev/disk/by-partlabel/modemst1 /dev/disk/by-partlabel/modemst2 /dev/disk/by-partlabel/fsg /dev/disk/by-partlabel/fsc >> /run/avr-early.log 2>&1'
+          ExecStartPre=/bin/sh -c 'mkdir -p /dev/disk/by-partlabel; for d in /sys/class/block/*; do n=$(sed -n s/^PARTNAME=//p $d/uevent 2>/dev/null); [ -n "$n" ] && ln -sf ../../$(basename $d) /dev/disk/by-partlabel/$n; done'
           EOF
 
           # 2. diag: show whether the modem survived after early symlink creation
@@ -59,8 +59,8 @@ jobs:
             printf '\033[2J\033[H'
             echo "=== DIAG4: EARLY EFS SYMLINK FIX ==="
             echo "uptime: $(cut -d" " -f1 /proc/uptime)"
-            echo "--- /run/avr-early.log ---"
-            cat /run/avr-early.log 2>&1 | head -n 6
+            echo "--- symlinks ---"
+            ls -l /dev/disk/by-partlabel/modemst1 /dev/disk/by-partlabel/modemst2 2>&1 | head -n 4
             echo "--- journal -b rmtfs ---"
             timeout 5 journalctl -b -o short-monotonic -u rmtfs -n 8 --no-pager 2>&1 | cut -c1-88
             echo "--- remoteproc ---"
