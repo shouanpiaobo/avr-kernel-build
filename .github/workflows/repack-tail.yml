@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag33: wsa_macro probe trace)"
+      - name: "Repack tail.erofs (diag34: wsa_macro trace, clamped range)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -41,13 +41,27 @@ jobs:
           cat > "tail-stage/$REL/libexec/avr-diag.sh" << 'EOF'
           #!/bin/sh
           sleep 25
-          dmesg > /tmp/dm33.txt 2>&1
-          n=$(grep -n 'wsa_macro_probe' /tmp/dm33.txt | head -n 1 | cut -d: -f1)
-          if [ -n "$n" ]; then
-            sed -n "$((n-28)),$((n+52))p" /tmp/dm33.txt > /tmp/d33.txt
-          else
-            grep -iE 'warning|call trace|asoc|snd|wsa' /tmp/dm33.txt > /tmp/d33.txt
+          dmesg > /tmp/dm34.txt 2>&1
+          total=$(wc -l < /tmp/dm34.txt)
+          n=$(grep -n 'wsa_macro_probe' /tmp/dm34.txt | head -n 1 | cut -d: -f1)
+          why=wsa
+          if [ -z "$n" ]; then
+            n=$(grep -n -i 'WARNING:' /tmp/dm34.txt | head -n 1 | cut -d: -f1)
+            why=warning
           fi
+          if [ -z "$n" ]; then
+            n=$total
+            why=tail
+          fi
+          start=$((n-25))
+          [ "$start" -lt 1 ] && start=1
+          end=$((n+60))
+          sed -n "${start},${end}p" /tmp/dm34.txt > /tmp/d34.txt
+          {
+            echo "DIAG34: why=$why n=$n total=$total start=$start"
+            echo "--- grep hits ---"
+            grep -n -iE 'wsa_macro_probe|WARNING:|Call trace|snd_soc|asoc' /tmp/dm34.txt | head -n 6 | cut -c1-80
+          } > /tmp/d34_head.txt
           sleep 2
           systemctl stop denial.service getty@tty1.service 2>/dev/null || true
           pkill -TERM deniald boot-animation 2>/dev/null || true
@@ -55,10 +69,14 @@ jobs:
           for v in /sys/class/vtconsole/vtcon*; do
             echo 1 > "$v/bind" 2>/dev/null || true
           done
-          for r in 1 26 51 76; do
+          for r in head 1 26 51 76; do
             {
               printf '\033[2J\033[H'
-              sed -n "${r},$((r+24))p" /tmp/d33.txt | cut -c1-84
+              if [ "$r" = head ]; then
+                cut -c1-84 /tmp/d34_head.txt
+              else
+                sed -n "${r},$((r+24))p" /tmp/d34.txt | cut -c1-84
+              fi
             } > /dev/tty1 2>&1
             sleep 14
           done
