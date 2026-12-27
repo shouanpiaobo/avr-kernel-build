@@ -215,15 +215,13 @@ jobs:
               echo "[droidloom]"
               echo "SigLevel = Never"
               echo "Server = https://denialwm.github.io/droidloom/aarch64"
+              echo "Server = https://ghproxy.io/https://github.com/denialwm/droidloom/releases/download/packages"
               echo "Server = https://gh-proxy.com/https://github.com/denialwm/droidloom/releases/download/packages"
-              echo "Server = https://ghproxy.net/https://github.com/denialwm/droidloom/releases/download/packages"
               echo "Server = https://github.com/denialwm/droidloom/releases/download/packages"
             } > /etc/pacman.d/droidloom.conf
-            echo "droidloom.conf: rewritten (gh-proxy / ghproxy.net fallbacks)"
-            if ! grep -q "^IgnorePkg" /etc/pacman.conf; then
-              sed -i '/^\[options\]/a IgnorePkg = droidloom-image droidloom-runtime droidloom-base droidloom-gui droidloom-gapps' /etc/pacman.conf
-              echo "pacman.conf: IgnorePkg droidloom-* added (GitHub-hosted big packages)"
-            fi
+            echo "droidloom.conf: rewritten (ghproxy.io first, tested ~237KB/s on avr)"
+            sed -i '/^IgnorePkg = droidloom-/d' /etc/pacman.conf
+            echo "pacman.conf: IgnorePkg droidloom-* removed"
             if [ -f /var/lib/pacman/db.lck ] && ! pgrep -x pacman >/dev/null 2>&1; then
               rm -f /var/lib/pacman/db.lck
               echo "db.lck: removed"
