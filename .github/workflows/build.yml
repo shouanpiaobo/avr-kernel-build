@@ -84,6 +84,28 @@ jobs:
           firmware="qcom=modem/image:modem_a/image:vendor/firmware:vendor_a/firmware"
           required=""
           EOF
+          cat > "tail-stage/$REL/phone.conf" << 'EOF'
+          # Lenovo Legion Y70 (2026) / avr — Stage 6: 5G SIM Modem via dmail
+          modem=dmail
+          EOF
+          mkdir -p "tail-stage/$REL/dmail"
+          cat > "tail-stage/$REL/dmail/device.toml" << 'EOF'
+          # IPA v5.5 / QMAP v5 (AP_MODEM_TX = 2, AP_MODEM_RX = 24)
+          [data]
+          ipa_netdev = "rmnet_ipa0"
+          dpm = { ep_type = "embedded", iface = 1, rx = 2, tx = 24 }
+          qmap = "v5"
+          dl_datagrams = 16
+          dl_datagram_size = 8192
+          mtu_max = 1492
+
+          [ims]
+          manufacturer = "motorola"
+          model = "XT2611-1"
+          build = "W1AVR36"
+          release = "16"
+          sdk = "36"
+          EOF
           cat > "tail-stage/$REL/libexec/avr-diag.sh" << 'EOF'
           #!/bin/sh
           sleep 10
@@ -98,6 +120,25 @@ jobs:
           } > /run/avr-stage5.log 2>&1
           cp /run/avr-stage5.log /var/log/avr-display.log 2>/dev/null || true
           journalctl -u denial.service -n 30 --no-pager -o cat >> /var/log/avr-display.log 2>&1 || true
+          {
+            echo "=== REMOTEPROC ==="
+            for r in /sys/class/remoteproc/remoteproc*; do
+              [ -e "$r/name" ] && echo "$(basename "$r"): name=$(cat "$r/name") state=$(cat "$r/state")"
+            done
+            echo "=== RMTFS / POWER SUPPLY / NET ==="
+            ls -la /dev/qcom_rmtfs_mem* /sys/class/power_supply/ 2>&1
+            for p in /sys/class/power_supply/*; do
+              [ -e "$p/capacity" ] && echo "$(basename "$p"): cap=$(cat "$p/capacity") status=$(cat "$p/status" 2>/dev/null)"
+            done
+            ip -br a 2>&1
+            echo "=== QRTR ==="
+            qrtr-lookup 2>&1 || true
+            echo "=== DMAIL / RMTFS / TQFTPSERV ==="
+            systemctl is-active dmail.service rmtfs.service tqftpserv.service 2>&1 || true
+            journalctl -u dmail.service -u rmtfs.service -u tqftpserv.service -n 40 --no-pager -o cat 2>&1 || true
+            echo "=== MODEM / IPA / ADSP / SOCCP / BATTMGR DMESG ==="
+            dmesg | grep -iE 'remoteproc|qcom_q6v5|mpss|modem|ipa|rmtfs|qrtr|pd.mapper|adsp|soccp|glink|battmgr|smp2p' | tail -n 120
+          } > /var/log/avr-modem.log 2>&1 || true
           sync
           sleep 10
           pgrep -x deniald >/dev/null 2>&1 && exit 0
@@ -129,7 +170,7 @@ jobs:
           ln -s /dev/null "tail-stage/$REL/systemd/system/boot.mount"
           cat > "tail-stage/$REL/systemd/system/avr-diag.service" << 'EOF'
           [Unit]
-          Description=AVR Stage 5 diagnostic snapshot and fallback
+          Description=AVR Stage 6 diagnostic snapshot and fallback
           After=systemd-user-sessions.service denial.service
 
           [Service]

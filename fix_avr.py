@@ -14,7 +14,10 @@ Stage 4: Hardware Adreno 829 GPU (Molokai SM8845 GPUCC, GXCLKCTL, RPMHPD, LLCC,
          msm.separate_gpu_kms=1) and OVERLAY_FS for boot_b stock-firmware tail.
 Stage 5: Goodix GT9916 touchscreen on SPI4 (qupv3_1 + qupv3_se4_spi FIFO mode +
          PM8550 B_E0 RPMh LDO4 1.8V / LDO14 3.2V), fix PMIC SID 1 (PM8550 12-GPIO
-         for Volume Up), and systemd.gpt_auto=0.
+         for Volume Up), native BOE ILI97701A 120Hz DSC panel, and systemd.gpt_auto=0.
+Stage 6: 5G SIM Mobile Data (mainline Modem MPSS PAS, IPA v5.5, RMTFS, IMEM SRAM,
+         QRTR/GLINK, PD-Mapper alor match, dmail) + ADSP PAS + SOCCP PAS & PMIC
+         GLINK battery/charging status.
 """
 from pathlib import Path
 
@@ -29,6 +32,7 @@ CAT_C = ROOT / "drivers/gpu/drm/msm/adreno/a6xx_catalog.c"
 UBWC_C = ROOT / "drivers/soc/qcom/ubwc_config.c"
 IDS_H = ROOT / "include/dt-bindings/arm/qcom,ids.h"
 SOCINFO_C = ROOT / "drivers/soc/qcom/socinfo.c"
+PD_MAPPER_C = ROOT / "drivers/soc/qcom/qcom_pd_mapper.c"
 RPMHPD_C = ROOT / "drivers/pmdomain/qcom/rpmhpd.c"
 PINCTRL_C = ROOT / "drivers/pinctrl/qcom/pinctrl-alor.c"
 GOODIX_C = ROOT / "drivers/input/touchscreen/goodix_berlin_core.c"
@@ -56,6 +60,15 @@ NEW_INC = """#include "alor-moto-common-base.dtsi"
 #include <dt-bindings/regulator/qcom,rpmh-regulator.h>"""
 
 replace_once(DTS, OLD_INC, NEW_INC, "alor-avr-base.dts input/regulator headers")
+
+# 1a2. Drop downstream modem_pas memory-region override (&system_cma) in alor-avr-base.dts
+OLD_MODEM_OVR = """\tmodem_pas: remoteproc-mss@04080000 {
+\t\tmemory-region = <&mpss_mem &q6_mpss_dtb_mem &system_cma &dsm_partition_1_mem>;
+\t};"""
+
+NEW_MODEM_OVR = """\t/* modem_pas mainline memory-region is configured in alor.dtsi */"""
+
+replace_once(DTS, OLD_MODEM_OVR, NEW_MODEM_OVR, "alor-avr-base.dts drop stale modem_pas memory-region override")
 
 # 1b. Fix alor-avr-base.dts (Stage 1 + Stage 2 + Stage 3)
 OLD_BASE = """/* Perpetua: replace the bootloader's vendor tree (base "alor SoC" + dtbo "avr") */
@@ -472,6 +485,27 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\t\treg = <0x0 0xfc800000 0x0 0x2b00000>;
 \t\t\tno-map;
 \t\t};
+
+\t\t/* IPA DMA may only use IOVAs 0x20000000-0x3fffffff */
+\t\tipa_iova_resv: ipa-iova-reserved {
+\t\t\tiommu-addresses = <&ipa 0x0 0x0 0x0 0x20000000>,
+\t\t\t\t\t  <&ipa 0x0 0x40000000 0xffffffff 0xc0000000>;
+\t\t};
+
+\t\trmtfs_mem: rmtfs@d7c00000 {
+\t\t\tcompatible = "qcom,rmtfs-mem";
+\t\t\treg = <0x0 0xd7c00000 0x0 0x400000>;
+\t\t\tno-map;
+
+\t\t\tqcom,client-id = <1>;
+\t\t\tqcom,vmid = <QCOM_SCM_VMID_MSS_MSA>;
+\t\t};
+\t};
+
+\tpmic_glink: pmic-glink {
+\t\tcompatible = "qcom,kaanapali-pmic-glink", "qcom,pmic-glink";
+\t\t#address-cells = <1>;
+\t\t#size-cells = <0>;
 \t};
 
 \treboot-mode {
@@ -1432,14 +1466,15 @@ NEW_RSC = """\tapps_rsc: apps_rsc_drv2: rsc@18900000 {
 
 replace_once(DTSI, OLD_RSC, NEW_RSC, "alor.dtsi mainline apps_rsc + rpmhcc + rpmhpd")
 
-# 4b. Add rpmhpd/dispcc/dsi-phy headers, mainline LLCC, gxclkctl, and dispcc in alor.dtsi
+# 4b. Add rpmhpd/dispcc/dsi-phy/scm headers, mainline LLCC, gxclkctl, and dispcc in alor.dtsi
 OLD_DTSI_INC = """#include <dt-bindings/clock/qcom,aop-qmp.h>"""
 
 NEW_DTSI_INC = """#include <dt-bindings/clock/qcom,aop-qmp.h>
 #include <dt-bindings/power/qcom,rpmhpd.h>
-#include <dt-bindings/clock/qcom,dsi-phy-28nm.h>"""
+#include <dt-bindings/clock/qcom,dsi-phy-28nm.h>
+#include <dt-bindings/firmware/qcom,scm.h>"""
 
-replace_once(DTSI, OLD_DTSI_INC, NEW_DTSI_INC, "alor.dtsi include qcom,rpmhpd.h and dsi-phy")
+replace_once(DTSI, OLD_DTSI_INC, NEW_DTSI_INC, "alor.dtsi include qcom,rpmhpd.h, dsi-phy, and qcom,scm.h")
 
 OLD_DISPCC_INC = """#include <dt-bindings/clock/qcom,dispcc-canoe.h>"""
 NEW_DISPCC_INC = """#include <dt-bindings/clock/qcom,kaanapali-dispcc.h>"""
@@ -1543,6 +1578,516 @@ OLD_DBG_REF = """\t\tqcom,gxclkctl = <&gxclkctldebugcc>;"""
 NEW_DBG_REF = """\t\t/* qcom,gxclkctl removed */"""
 
 replace_once(DTSI, OLD_DBG_REF, NEW_DBG_REF, "alor.dtsi drop debugcc gxclkctldebugcc ref")
+
+# 4c. Stage 6: Mainline IMEM SRAM (with IPA modem tables), RMTFS cleanup, IPA v5.5,
+#     Modem MPSS PAS, ADSP PAS, and SOCCP PAS (early-boot PMIC GLINK / Battery)
+OLD_IMEM = """\tqcom,msm-imem@14680000 {
+\t\tcompatible = "qcom,msm-imem";
+\t\treg = <0x0 0x14680000 0x0 0x1000>;
+\t\tranges = <0x0 0x0 0x14680000 0x1000>;
+\t\t#address-cells = <1>;
+\t\t#size-cells = <1>;
+
+\t\tmem_dump_table@10 {
+\t\t\tcompatible = "qcom,msm-imem-mem_dump_table";
+\t\t\treg = <0x10 0x8>;
+\t\t};
+
+\t\trestart_reason@65c {
+\t\t\tcompatible = "qcom,msm-imem-restart_reason";
+\t\t\treg = <0x65c 0x4>;
+\t\t};
+
+\t\tdload_type@1c {
+\t\t\tcompatible = "qcom,msm-imem-dload-type";
+\t\t\treg = <0x1c 0x4>;
+\t\t};
+
+\t\tboot_stats@6b0 {
+\t\t\tcompatible = "qcom,msm-imem-boot_stats";
+\t\t\treg = <0x6b0 0x20>;
+\t\t};
+
+\t\tkaslr_offset@6d0 {
+\t\t\tcompatible = "qcom,msm-imem-kaslr_offset";
+\t\t\treg = <0x6d0 0xc>;
+\t\t};
+
+\t\tpil@94c {
+\t\t\tcompatible = "qcom,pil-reloc-info";
+\t\t\treg = <0x94c 0xc8>;
+\t\t};
+
+\t\tpil@6dc {
+\t\t\tcompatible = "qcom,msm-imem-pil-disable-timeout";
+\t\t\treg = <0x6dc 0x4>;
+\t\t};
+
+\t\tdiag_dload@c8 {
+\t\t\tcompatible = "qcom,msm-imem-diag-dload";
+\t\t\treg = <0xc8 0xc8>;
+\t\t};
+
+\t\tmodem_dsm@c98 {
+\t\t\tcompatible = "qcom,msm-imem-mss-dsm";
+\t\t\treg = <0xc98 0x10>;
+\t\t};
+
+\t\tsys_dbg@af8 {
+\t\t\tcompatible = "qcom,msm-imem-gpu-dump-skip";
+\t\t\treg = <0xb0c 0x4>;
+\t\t};
+\t};"""
+
+NEW_IMEM = """\tsram@14680000 {
+\t\tcompatible = "qcom,kaanapali-imem", "mmio-sram";
+\t\treg = <0x0 0x14680000 0x0 0x5000>;
+\t\tranges = <0x0 0x0 0x14680000 0x5000>;
+\t\tno-memory-wc;
+\t\t#address-cells = <1>;
+\t\t#size-cells = <1>;
+
+\t\tminidump_config: minidump-sram@1c {
+\t\t\treg = <0x1c 0x4>;
+\t\t};
+
+\t\tpil@94c {
+\t\t\tcompatible = "qcom,pil-reloc-info";
+\t\t\treg = <0x94c 0xc8>;
+\t\t};
+
+\t\tipa_modem_tables: modem-tables@3000 {
+\t\t\treg = <0x3000 0x2000>;
+\t\t};
+\t};"""
+
+replace_once(DTSI, OLD_IMEM, NEW_IMEM, "alor.dtsi mainline kaanapali IMEM SRAM with ipa_modem_tables")
+
+OLD_RMTFS_UIO = """\tqcom,rmtfs_sharedmem@0 {
+\t\tcompatible = "qcom,sharedmem-uio";
+\t\treg = <0x0 0x0 0x0 0x400000>;
+\t\treg-names = "rmtfs";
+\t\tqcom,client-id = <0x00000001>;
+\t};"""
+
+NEW_RMTFS_UIO = """\t/* rmtfs_sharedmem replaced by mainline reserved-memory rmtfs_mem@d7c00000 */"""
+
+replace_once(DTSI, OLD_RMTFS_UIO, NEW_RMTFS_UIO, "alor.dtsi drop downstream qcom,rmtfs_sharedmem")
+
+OLD_MODEM_PAS = """\tmodem_pas: remoteproc-mss@04080000 {
+\t\tcompatible = "qcom,alor-modem-pas";
+\t\treg = <0x0 0x4080000 0x0 0x10000>;
+\t\tstatus = "ok";
+
+\t\tclocks = <&rpmhcc RPMH_CXO_CLK>;
+\t\tclock-names = "xo";
+
+\t\tcx-supply = <&VDD_CX_LEVEL>;
+\t\tcx-uV-uA = <RPMH_REGULATOR_LEVEL_TURBO 100000>;
+\t\tmx-supply = <&VDD_MODEM_LEVEL>;
+\t\tmx-uV-uA = <RPMH_REGULATOR_LEVEL_NOM_L1 100000>;
+\t\treg-names = "cx", "mx";
+
+\t\tqcom,qmp = <&aoss_qmp>;
+
+\t\tinterconnects = <&mc_virt MASTER_LLCC &mc_virt SLAVE_EBI1>,
+\t\t\t\t<&aggre2_noc MASTER_CRYPTO &mc_virt SLAVE_EBI1>;
+\t\tinterconnect-names = "rproc_ddr", "crypto_ddr";
+
+\t\tfirmware-name = "modem.mdt", "modem_dtb.mdt";
+\t\tmemory-region = <&mpss_mem &q6_mpss_dtb_mem &system_cma &dsm_partition_1_mem &dsm_partition_2_mem>;
+
+\t\t/* Inputs from mss */
+\t\tinterrupts-extended = <&intc GIC_SPI 264 IRQ_TYPE_EDGE_RISING>,
+\t\t\t\t\t<&modem_smp2p_in 0 0>,
+\t\t\t\t\t<&modem_smp2p_in 2 0>,
+\t\t\t\t\t<&modem_smp2p_in 1 0>,
+\t\t\t\t\t<&modem_smp2p_in 3 0>,
+\t\t\t\t\t<&modem_smp2p_in 7 0>;
+
+\t\tinterrupt-names = "wdog",
+\t\t\t\t"fatal",
+\t\t\t\t"handover",
+\t\t\t\t"ready",
+\t\t\t\t"stop-ack",
+\t\t\t\t"shutdown-ack";
+
+\t\t/* Outputs to mss */
+\t\tqcom,smem-states = <&modem_smp2p_out 0>;
+\t\tqcom,smem-state-names = "stop";
+
+\t\tglink-edge {
+\t\t\tqcom,remote-pid = <1>;
+\t\t\ttransport = "smem";
+\t\t\tmboxes = <&ipcc_mproc IPCC_MPROC_MPSS
+\t\t\t\t  IPCC_MPROC_SIGNAL_GLINK_QMP>;
+\t\t\tmbox-names = "mpss_smem";
+\t\t\tinterrupt-parent = <&ipcc_mproc>;
+\t\t\tinterrupts = <IPCC_MPROC_MPSS
+\t\t\t\t      IPCC_MPROC_SIGNAL_GLINK_QMP
+\t\t\t\t      IRQ_TYPE_EDGE_RISING>;
+
+\t\t\tlabel = "modem";
+\t\t\tqcom,glink-label = "mpss";
+
+\t\t\tqcom,modem_qrtr {
+\t\t\t\tqcom,glink-channels = "IPCRTR";
+\t\t\t\tqcom,low-latency;
+\t\t\t\tqcom,intents = <0x800  5
+\t\t\t\t\t\t0x2000 3
+\t\t\t\t\t\t0x4400 2>;
+\t\t\t};
+
+\t\t\tqcom,modem_ds {
+\t\t\t\tqcom,glink-channels = "DS";
+\t\t\t\tqcom,intents = <0x4000 0x2>;
+\t\t\t};
+\t\t};
+\t};"""
+
+NEW_MODEM_PAS = """\tipa: ipa@3f40000 {
+\t\tcompatible = "qcom,kaanapali-ipa", "qcom,sm8550-ipa";
+
+\t\tiommus = <&apps_smmu 0x4a0 0x0>,
+\t\t\t <&apps_smmu 0x4a2 0x0>;
+\t\treg = <0x0 0x03f40000 0x0 0x10000>,
+\t\t      <0x0 0x03f50000 0x0 0x5000>,
+\t\t      <0x0 0x03e04000 0x0 0xfc000>;
+\t\treg-names = "ipa-reg",
+\t\t\t    "ipa-shared",
+\t\t\t    "gsi";
+
+\t\tinterrupts-extended = <&intc GIC_SPI 655 IRQ_TYPE_LEVEL_HIGH>,
+\t\t\t\t      <&intc GIC_SPI 432 IRQ_TYPE_LEVEL_HIGH>,
+\t\t\t\t      <&smp2p_ipa_1_in 0 IRQ_TYPE_EDGE_RISING>,
+\t\t\t\t      <&smp2p_ipa_1_in 1 IRQ_TYPE_EDGE_RISING>;
+\t\tinterrupt-names = "ipa",
+\t\t\t\t  "gsi",
+\t\t\t\t  "ipa-clock-query",
+\t\t\t\t  "ipa-setup-ready";
+
+\t\tclocks = <&rpmhcc RPMH_IPA_CLK>;
+\t\tclock-names = "core";
+
+\t\tqcom,qmp = <&aoss_qmp>;
+
+\t\tqcom,smem-states = <&smp2p_ipa_1_out 0>,
+\t\t\t\t   <&smp2p_ipa_1_out 1>;
+\t\tqcom,smem-state-names = "ipa-clock-enabled-valid",
+\t\t\t\t\t"ipa-clock-enabled";
+
+\t\tqcom,gsi-loader = "self";
+\t\tmemory-region = <&ipa_gsi_mem>, <&ipa_iova_resv>;
+\t\tsram = <&ipa_modem_tables>;
+\t\tfirmware-name = "qcom/ipa_fws.mdt";
+
+\t\tstatus = "okay";
+\t};
+
+\tmodem_pas: remoteproc-mss@04080000 {
+\t\tcompatible = "qcom,kaanapali-mpss-pas", "qcom,sm8750-mpss-pas";
+\t\treg = <0x0 0x04080000 0x0 0x10000>;
+
+\t\tinterrupts-extended = <&intc GIC_SPI 264 IRQ_TYPE_EDGE_RISING>,
+\t\t\t\t      <&modem_smp2p_in 0 IRQ_TYPE_EDGE_RISING>,
+\t\t\t\t      <&modem_smp2p_in 1 IRQ_TYPE_EDGE_RISING>,
+\t\t\t\t      <&modem_smp2p_in 2 IRQ_TYPE_EDGE_RISING>,
+\t\t\t\t      <&modem_smp2p_in 3 IRQ_TYPE_EDGE_RISING>,
+\t\t\t\t      <&modem_smp2p_in 7 IRQ_TYPE_EDGE_RISING>;
+\t\tinterrupt-names = "wdog",
+\t\t\t\t  "fatal",
+\t\t\t\t  "ready",
+\t\t\t\t  "handover",
+\t\t\t\t  "stop-ack",
+\t\t\t\t  "shutdown-ack";
+
+\t\tclocks = <&rpmhcc RPMH_CXO_CLK>;
+\t\tclock-names = "xo";
+
+\t\tpower-domains = <&rpmhpd RPMHPD_CX>,
+\t\t\t\t<&rpmhpd RPMHPD_MSS>;
+\t\tpower-domain-names = "cx",
+\t\t\t\t     "mss";
+
+\t\tmemory-region = <&mpss_mem>, <&q6_mpss_dtb_mem>,
+\t\t\t\t<&dsm_partition_1_mem>,
+\t\t\t\t<&dsm_partition_2_mem>;
+\t\tfirmware-name = "qcom/modem.mdt", "qcom/modem_dtb.mdt";
+
+\t\tqcom,qmp = <&aoss_qmp>;
+
+\t\tqcom,smem-states = <&modem_smp2p_out 0>;
+\t\tqcom,smem-state-names = "stop";
+
+\t\tstatus = "okay";
+
+\t\tglink-edge {
+\t\t\tinterrupts-extended = <&ipcc_mproc IPCC_MPROC_MPSS
+\t\t\t\t\t\t     IPCC_MPROC_SIGNAL_GLINK_QMP
+\t\t\t\t\t\t     IRQ_TYPE_EDGE_RISING>;
+\t\t\tmboxes = <&ipcc_mproc IPCC_MPROC_MPSS
+\t\t\t\t\tIPCC_MPROC_SIGNAL_GLINK_QMP>;
+\t\t\tqcom,remote-pid = <1>;
+\t\t\tlabel = "mpss";
+\t\t};
+\t};"""
+
+replace_once(DTSI, OLD_MODEM_PAS, NEW_MODEM_PAS, "alor.dtsi mainline IPA v5.5 + Modem MPSS PAS")
+
+OLD_ADSP_PAS = """\tadsp_pas: remoteproc-adsp@06800000 {
+\t\tcompatible = "qcom,alor-adsp-pas";
+\t\treg = <0x0 0x06800000 0x0 0x10000>;
+\t\tstatus = "ok";
+
+\t\tcx-supply = <&VDD_LPI_CX_LEVEL>;
+\t\tcx-uV-uA = <RPMH_REGULATOR_LEVEL_NOM 0>;
+\t\tmx-supply = <&VDD_LPI_MX_LEVEL>;
+\t\tmx-uV-uA = <RPMH_REGULATOR_LEVEL_NOM 0>;
+\t\treg-names = "cx", "mx";
+
+\t\tclocks = <&rpmhcc RPMH_CXO_CLK>;
+\t\tclock-names = "xo";
+
+\t\tqcom,qmp = <&aoss_qmp>;
+
+\t\tinterconnects = <&lpass_lpicx_noc MASTER_LPASS_PROC &mc_virt SLAVE_EBI1>,
+\t\t\t\t<&aggre2_noc MASTER_CRYPTO &mc_virt SLAVE_EBI1>;
+\t\tinterconnect-names = "rproc_ddr", "crypto_ddr";
+
+\t\tfirmware-name = "adsp.mdt", "adsp_dtb.mdt";
+\t\tmemory-region = <&adspslpi_mem &q6_adsp_dtb_mem>;
+
+\t\t/* Inputs from ssc */
+\t\tinterrupts-extended = <&pdc 6 IRQ_TYPE_EDGE_RISING>,
+\t\t\t\t\t<&adsp_smp2p_in 0 0>,
+\t\t\t\t\t<&adsp_smp2p_in 2 0>,
+\t\t\t\t\t<&adsp_smp2p_in 1 0>,
+\t\t\t\t\t<&adsp_smp2p_in 3 0>,
+\t\t\t\t\t<&adsp_smp2p_in 7 0>;
+
+\t\tinterrupt-names = "wdog",
+\t\t\t\t"fatal",
+\t\t\t\t"handover",
+\t\t\t\t"ready",
+\t\t\t\t"stop-ack",
+\t\t\t\t"shutdown-ack";
+
+\t\t/* Outputs to turing */
+\t\tqcom,smem-states = <&adsp_smp2p_out 0>;
+\t\tqcom,smem-state-names = "stop";
+
+\t\tremoteproc_adsp_glink: glink-edge {
+\t\t\tqcom,remote-pid = <2>;
+\t\t\ttransport = "smem";
+\t\t\tmboxes = <&ipcc_mproc IPCC_MPROC_LPASS
+\t\t\t\t  IPCC_MPROC_SIGNAL_GLINK_QMP>;
+\t\t\tmbox-names = "adsp_smem";
+\t\t\tinterrupt-parent = <&ipcc_mproc>;
+\t\t\tinterrupts = <IPCC_MPROC_LPASS
+\t\t\t\t      IPCC_MPROC_SIGNAL_GLINK_QMP
+\t\t\t\t      IRQ_TYPE_EDGE_RISING>;
+
+\t\t\tlabel = "adsp";
+\t\t\tqcom,glink-label = "lpass";
+
+\t\t\tqcom,adsp_qrtr {
+\t\t\t\tqcom,glink-channels = "IPCRTR";
+\t\t\t\tqcom,net-id = <2>;
+\t\t\t\tqcom,intents = <0x800  5
+\t\t\t\t\t\t0x2000 3
+\t\t\t\t\t\t0x4400 2>;
+
+\t\t\t\tqcom,no-wake-svc = <0x190>;
+\t\t\t};
+
+\t\t\tqcom,msm_adspsleepmon_rpmsg {
+\t\t\t\tcompatible = "qcom,msm-adspsleepmon-rpmsg";
+\t\t\t\tqcom,glink-channels = "sleepmonglink-apps-adsp";
+\t\t\t\tqcom,intents = <0x1000 8>;
+\t\t\t};
+\t\t};
+\t};"""
+
+NEW_ADSP_PAS = """\tadsp_pas: remoteproc-adsp@06800000 {
+\t\tcompatible = "qcom,kaanapali-adsp-pas", "qcom,sm8550-adsp-pas";
+\t\treg = <0x0 0x06800000 0x0 0x10000>;
+
+\t\tinterrupts-extended = <&pdc 6 IRQ_TYPE_EDGE_RISING>,
+\t\t\t\t      <&adsp_smp2p_in 0 IRQ_TYPE_EDGE_RISING>,
+\t\t\t\t      <&adsp_smp2p_in 1 IRQ_TYPE_EDGE_RISING>,
+\t\t\t\t      <&adsp_smp2p_in 2 IRQ_TYPE_EDGE_RISING>,
+\t\t\t\t      <&adsp_smp2p_in 3 IRQ_TYPE_EDGE_RISING>,
+\t\t\t\t      <&adsp_smp2p_in 7 IRQ_TYPE_EDGE_RISING>;
+\t\tinterrupt-names = "wdog",
+\t\t\t\t  "fatal",
+\t\t\t\t  "ready",
+\t\t\t\t  "handover",
+\t\t\t\t  "stop-ack",
+\t\t\t\t  "shutdown-ack";
+
+\t\tclocks = <&rpmhcc RPMH_CXO_CLK>;
+\t\tclock-names = "xo";
+
+\t\tpower-domains = <&rpmhpd RPMHPD_LCX>,
+\t\t\t\t<&rpmhpd RPMHPD_LMX>;
+\t\tpower-domain-names = "lcx",
+\t\t\t\t     "lmx";
+
+\t\tmemory-region = <&adspslpi_mem>, <&q6_adsp_dtb_mem>;
+\t\tfirmware-name = "qcom/adsp.mdt", "qcom/adsp_dtb.mdt";
+
+\t\tqcom,qmp = <&aoss_qmp>;
+
+\t\tqcom,smem-states = <&adsp_smp2p_out 0>;
+\t\tqcom,smem-state-names = "stop";
+
+\t\tstatus = "okay";
+
+\t\tremoteproc_adsp_glink: glink-edge {
+\t\t\tinterrupts-extended = <&ipcc_mproc IPCC_MPROC_LPASS
+\t\t\t\t\t\t     IPCC_MPROC_SIGNAL_GLINK_QMP
+\t\t\t\t\t\t     IRQ_TYPE_EDGE_RISING>;
+\t\t\tmboxes = <&ipcc_mproc IPCC_MPROC_LPASS
+\t\t\t\t\tIPCC_MPROC_SIGNAL_GLINK_QMP>;
+\t\t\tqcom,remote-pid = <2>;
+\t\t\tlabel = "lpass";
+\t\t};
+\t};"""
+
+replace_once(DTSI, OLD_ADSP_PAS, NEW_ADSP_PAS, "alor.dtsi mainline ADSP PAS")
+
+OLD_SOCCP_PAS = """\tsoccp_pas: remoteproc-soccp@a3380000 {
+\t\tcompatible = "qcom,alor-soccp-pas";
+\t\treg = <0x0 0xa3380000 0x0 0x10000>;
+\t\tstatus = "ok";
+
+\t\tcx-supply = <&VDD_CX_LEVEL>;
+\t\tcx-uV-uA = <RPMH_REGULATOR_LEVEL_LOW_SVS 0>;
+\t\tmx-supply = <&VDD_MX_LEVEL>;
+\t\tmx-uV-uA = <RPMH_REGULATOR_LEVEL_LOW_SVS 0>;
+\t\treg-names = "cx", "mx";
+
+\t\tclocks = <&rpmhcc RPMH_CXO_CLK>;
+\t\tclock-names = "xo";
+
+\t\tinterconnects = <&aggre2_noc MASTER_SOCCP_PROC &mc_virt SLAVE_EBI1>,
+\t\t\t\t<&gem_noc MASTER_APPSS_PROC &cnoc_main SLAVE_SOCCP>;
+
+\t\tinterconnect-names = "rproc_ddr", "rproc_cnoc";
+
+\t\tfirmware-name = "soccp.mbn", "soccp_dtb.mbn";
+
+\t\tmemory-region = <&soccp_mem &soccp_dtb_mem>;
+
+\t\t/* Inputs from SOCCP */
+\t\tinterrupts-extended = <&intc GIC_SPI 167 IRQ_TYPE_EDGE_RISING>,
+\t\t\t\t\t<&soccp_smp2p_in 0 0>,
+\t\t\t\t\t<&soccp_smp2p_in 1 0>,
+\t\t\t\t\t<&soccp_smp2p_in 3 0>,
+\t\t\t\t\t<&soccp_smp2p_in 2 0>,
+\t\t\t\t\t<&soccp_smp2p_in 9 0>,
+\t\t\t\t\t<&soccp_smp2p_in 10 0>;
+
+\t\tinterrupt-names = "wdog",
+\t\t\t\t"fatal",
+\t\t\t\t"ready",
+\t\t\t\t"stop-ack",
+\t\t\t\t"handover",
+\t\t\t\t"pong",
+\t\t\t\t"wake-ack";
+
+\t\t/* Outputs to soccp */
+\t\tqcom,smem-states = <&soccp_smp2p_out 0>, <&soccp_smp2p_out 10>, <&soccp_smp2p_out 9>, <&soccp_smp2p_out 8>;
+\t\tqcom,smem-state-names = "stop", "wakeup", "sleep", "ping";
+
+\t\tglink-edge {
+\t\t\tqcom,remote-pid = <19>;
+\t\t\ttransport = "smem";
+\t\t\tmboxes = <&ipcc_mproc IPCC_MPROC_SOCCP
+\t\t\t\t  IPCC_MPROC_SIGNAL_GLINK_QMP>;
+\t\t\tmbox-names = "soccp_smem";
+\t\t\tinterrupt-parent = <&ipcc_mproc>;
+\t\t\tinterrupts = <IPCC_MPROC_SOCCP
+\t\t\t\t      IPCC_MPROC_SIGNAL_GLINK_QMP
+\t\t\t\t      IRQ_TYPE_EDGE_RISING>;
+
+\t\t\tlabel = "soccp";
+\t\t\tqcom,glink-label = "soccp";
+
+\t\t\tqcom,soccp_qrtr {
+\t\t\t\tqcom,glink-channels = "IPCRTR";
+\t\t\t\tqcom,intents = <0x800  5
+\t\t\t\t\t\t0x2000 3
+\t\t\t\t\t\t0x4400 2>;
+\t\t\t};
+
+\t\t\tqcom,pmic_glink_rpmsg {
+\t\t\t\tqcom,glink-channels = "PMIC_RTR_SOCCP_APPS";
+\t\t\t};
+
+\t\t\tqcom,pmic_glink_log_rpmsg {
+\t\t\t\tqcom,glink-channels = "PMIC_LOGS_SOCCP_APPS";
+\t\t\t\tqcom,intents = <0x800 5
+\t\t\t\t\t\t0xc00 3
+\t\t\t\t\t\t0x2000 1>;
+\t\t\t};
+\t\t};
+\t};"""
+
+NEW_SOCCP_PAS = """\tsoccp_pas: remoteproc-soccp@a3380000 {
+\t\tcompatible = "qcom,kaanapali-soccp-pas";
+\t\treg = <0x0 0xa3380000 0x0 0x10000>;
+
+\t\tinterrupts-extended = <&intc GIC_SPI 167 IRQ_TYPE_EDGE_RISING>,
+\t\t\t\t      <&soccp_smp2p_in 0 IRQ_TYPE_EDGE_RISING>,
+\t\t\t\t      <&soccp_smp2p_in 1 IRQ_TYPE_EDGE_RISING>,
+\t\t\t\t      <&soccp_smp2p_in 2 IRQ_TYPE_EDGE_RISING>,
+\t\t\t\t      <&soccp_smp2p_in 3 IRQ_TYPE_EDGE_RISING>,
+\t\t\t\t      <&soccp_smp2p_in 9 IRQ_TYPE_EDGE_RISING>;
+\t\tinterrupt-names = "wdog",
+\t\t\t\t  "fatal",
+\t\t\t\t  "ready",
+\t\t\t\t  "handover",
+\t\t\t\t  "stop-ack",
+\t\t\t\t  "pong";
+
+\t\tclocks = <&rpmhcc RPMH_CXO_CLK>;
+\t\tclock-names = "xo";
+
+\t\tpower-domains = <&rpmhpd RPMHPD_CX>,
+\t\t\t\t<&rpmhpd RPMHPD_MX>;
+\t\tpower-domain-names = "cx",
+\t\t\t\t     "mx";
+
+\t\tmemory-region = <&soccp_mem>, <&soccp_dtb_mem>;
+
+\t\tqcom,smem-states = <&soccp_smp2p_out 0>,
+\t\t\t\t   <&soccp_smp2p_out 8>;
+\t\tqcom,smem-state-names = "stop",
+\t\t\t\t\t"ping";
+
+\t\tstatus = "okay";
+
+\t\tglink-edge {
+\t\t\tinterrupts-extended = <&ipcc_mproc IPCC_MPROC_SOCCP
+\t\t\t\t\t\t     IPCC_MPROC_SIGNAL_GLINK_QMP
+\t\t\t\t\t\t     IRQ_TYPE_EDGE_RISING>;
+\t\t\tmboxes = <&ipcc_mproc IPCC_MPROC_SOCCP
+\t\t\t\t\tIPCC_MPROC_SIGNAL_GLINK_QMP>;
+\t\t\tqcom,remote-pid = <19>;
+\t\t\tlabel = "soccp";
+\t\t};
+\t};"""
+
+replace_once(DTSI, OLD_SOCCP_PAS, NEW_SOCCP_PAS, "alor.dtsi mainline SOCCP PAS (early-boot)")
+
+# 4d. Add qcom,alor (SM8845) to Qualcomm PD-Mapper using kaanapali_domains
+OLD_PD_MAPPER = """\t{ .compatible = "qcom,kaanapali", .data = kaanapali_domains, },"""
+
+NEW_PD_MAPPER = """\t{ .compatible = "qcom,alor", .data = kaanapali_domains, },
+\t{ .compatible = "qcom,kaanapali", .data = kaanapali_domains, },"""
+
+replace_once(PD_MAPPER_C, OLD_PD_MAPPER, NEW_PD_MAPPER, "qcom_pd_mapper.c add qcom,alor match")
 
 # 5. Keep USB GDSCs registered in gcc-alor.c (remove downstream CAF nulling)
 OLD_GDSC = """\tgcc_alor_gdscs[GCC_USB30_PRIM_GDSC] = NULL;
@@ -2610,7 +3155,7 @@ CONFIG_PINCTRL_ALOR=y"""
 
 replace_once(CFG, OLD_CFG, NEW_CFG, "alor.config enable TCSRCC + GPUCC/GXCLKCTL")
 
-# 7. SimpleDRM + reboot-mode + OVERLAY_FS + built-in SPI GENI & Goodix Berlin SPI touch
+# 7. SimpleDRM + reboot-mode + OVERLAY_FS + SPI/Goodix + Display + Stage 6 Modem/IPA/QRTR/Battmgr
 OLD_DEV_CFG = """CONFIG_FRAMEBUFFER_CONSOLE=y
 CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY=y"""
 
@@ -2633,8 +3178,17 @@ CONFIG_DRM_MSM_DPU=y
 CONFIG_DRM_MSM_DSI=y
 CONFIG_DRM_MSM_DSI_7NM_PHY=y
 CONFIG_BACKLIGHT_CLASS_DEVICE=y
-CONFIG_DRM_PANEL_BOE_ILI97701A=y"""
+CONFIG_DRM_PANEL_BOE_ILI97701A=y
+CONFIG_RPMSG_QCOM_GLINK_SMEM=y
+CONFIG_QRTR=y
+CONFIG_QRTR_SMD=y
+CONFIG_QRTR_TUN=y
+CONFIG_QCOM_PD_MAPPER=m
+CONFIG_QCOM_Q6V5_PAS=m
+CONFIG_QCOM_IPA=m
+CONFIG_RMNET=m
+CONFIG_BATTERY_QCOM_BATTMGR=m"""
 
-replace_once(DEV_CFG, OLD_DEV_CFG, NEW_DEV_CFG, "devices/avr/kernel.config Stage 5 SimpleDRM + OVERLAY_FS + SPI/Goodix built-in")
+replace_once(DEV_CFG, OLD_DEV_CFG, NEW_DEV_CFG, "devices/avr/kernel.config Stage 5+6 Display + Modem/IPA/QRTR/Battmgr")
 
-print("[fix_avr] all Stage 1+2+3+4+5 fixes applied successfully")
+print("[fix_avr] all Stage 1+2+3+4+5+6 fixes applied successfully")
