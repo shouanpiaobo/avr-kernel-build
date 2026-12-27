@@ -3494,7 +3494,8 @@ NEW_CFG7B = """CONFIG_BATTERY_QCOM_BATTMGR=m
 CONFIG_INTERCONNECT_QCOM_MOLOKAI=y
 CONFIG_PSTORE=y
 CONFIG_PSTORE_CONSOLE=y
-CONFIG_PSTORE_RAM=y"""
+CONFIG_PSTORE_RAM=y
+CONFIG_SND_SOC_AW88261=m"""
 replace_once(DEV_CFG, OLD_CFG7B, NEW_CFG7B, "devices/avr/kernel.config molokai icc + pstore")
 
 print("[fix_avr] all Stage 1+2+3+4+5+6 fixes applied successfully")

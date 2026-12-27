@@ -73,6 +73,7 @@ jobs:
           cp build-avr/.config "tail-stage/$REL/config"
           cp build-avr/System.map "tail-stage/$REL/System.map" || true
           mkdir -p "tail-stage/$REL/libexec" "tail-stage/$REL/firmware/qcom"
+          : > "tail-stage/$REL/firmware/aw88261_acf.bin"
           curl -fsSL https://raw.githubusercontent.com/denialwm/phonewave/main/image/stock-firmware \
             -o "tail-stage/$REL/libexec/stock-firmware"
           sed -i 's#mount -t ext4 -o ro,noload "$dev" "$mnt/$name" 2>/dev/null ||#mount -t ext4 -o ro,noload "$dev" "$mnt/$name" 2>/dev/null || mount -t vfat -o ro "$dev" "$mnt/$name" 2>/dev/null ||#' \
@@ -82,6 +83,7 @@ jobs:
           release=avr-stock
           mounts="vendor=super/vendor$slot vendor_a=super/vendor_a modem=modem$slot modem_a=modem_a"
           firmware="qcom=modem/image:modem_a/image:vendor/firmware:vendor_a/firmware"
+          files="aw88261_acf.bin=vendor/firmware/aw882xx_acf.bin"
           required=""
           EOF
           cat > "tail-stage/$REL/phone.conf" << 'EOF'
