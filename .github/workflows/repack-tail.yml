@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag18: adsp with icc providers)"
+      - name: "Repack tail.erofs (diag19: adsp icc path complete)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -49,20 +49,19 @@ jobs:
           done
           {
             printf '\033[2J\033[H'
-            echo "=== DIAG18a: adsp with icc vote ==="
-            echo "--- dmesg adsp/icc ---"
-            dmesg | grep -iE "adsp|6800000|icc|lpass" | head -n 22 | cut -c1-88
+            echo "=== DIAG19a: adsp icc path ==="
+            dmesg | grep -iE "adsp|6800000|icc|lpass|qnoc" | head -n 20 | cut -c1-88
             echo "--- states ---"
             for r in /sys/class/remoteproc/remoteproc*; do echo "$(basename $r): $(cat $r/name 2>/dev/null) $(cat $r/state 2>/dev/null)"; done
           } > /dev/tty1 2>&1
           sleep 14
           {
             printf '\033[2J\033[H'
-            echo "=== DIAG18b: retry start @ $(cut -d" " -f1 /proc/uptime) ==="
+            echo "=== DIAG19b: retry start ==="
             echo start > /sys/class/remoteproc/remoteproc1/state 2>&1
             sleep 7
-            echo "state: $(cat /sys/class/remoteproc/remoteproc1/state 2>&1)"
-            dmesg | grep -iE "adsp|6800000" | tail -n 10 | cut -c1-88
+            for r in /sys/class/remoteproc/remoteproc*; do echo "$(basename $r): $(cat $r/name 2>/dev/null) $(cat $r/state 2>/dev/null)"; done
+            dmesg | grep -iE "adsp|6800000" | tail -n 8 | cut -c1-88
           } > /dev/tty1 2>&1
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
