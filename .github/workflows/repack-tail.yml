@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag26: droidloom crash logs while denial runs)"
+      - name: "Repack tail.erofs (diag27: droidloom GPU/EGL config)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -42,23 +42,28 @@ jobs:
           #!/bin/sh
           sleep 30
           {
-            echo "=== DIAG26a: droidloom status ==="
-            ps -u han -o pid=,comm= 2>&1 | head -n 10
-            echo "--- units ---"
-            systemctl list-units --no-legend '*droidloom*' 2>&1 | cut -c1-76 | head -n 6
-            echo "--- crashes ---"
-            XDG_RUNTIME_DIR=/run/user/1000 runuser -u han -- droidloomctl crashes 2>&1 | head -n 20 | cut -c1-84
-          } > /tmp/diag26.txt 2>&1
+            echo "=== DIAG27a: drm & cell ==="
+            ls -l /dev/dri 2>&1 | cut -c1-70 | head -n 8
+            echo "--- cell.json ---"
+            cat /etc/droidloom/cell.json 2>&1 | head -c 420
+            echo
+            echo "--- runtime.env ---"
+            cat /etc/droidloom/runtime.env 2>&1 | head -c 320
+            echo
+            echo "--- droidloomctl gpu ---"
+            XDG_RUNTIME_DIR=/run/user/1000 runuser -u han -- droidloomctl gpu 2>&1 | head -n 8 | cut -c1-84
+          } > /tmp/diag27.txt 2>&1
           sleep 2
           {
-            echo "=== DIAG26b: vending logs ==="
-            XDG_RUNTIME_DIR=/run/user/1000 runuser -u han -- droidloomctl logs com.android.vending -n 60 2>&1 | tail -n 22 | cut -c1-84
-          } >> /tmp/diag26.txt 2>&1
-          sleep 2
-          {
-            echo "=== DIAG26c: apps ==="
-            XDG_RUNTIME_DIR=/run/user/1000 runuser -u han -- droidloomctl applications 2>&1 | head -n 14 | cut -c1-84
-          } >> /tmp/diag26.txt 2>&1
+            echo "=== DIAG27b: droidloom graphics log ==="
+            journalctl -u droidloomd -b --no-pager 2>/dev/null | grep -iE 'graphic|gpu|render|egl' | tail -n 10 | cut -c1-84
+            echo "--- dmesg gpu ---"
+            dmesg | grep -iE 'msm_drm|adreno|gpu|dpu' | tail -n 8 | cut -c1-84
+            echo "--- pkgs ---"
+            pacman -Q mesa droidloom-image droidloom-gpu-server 2>&1 | head -n 5
+            echo "--- mesa ---"
+            ls /usr/lib/dri 2>&1 | head -n 6
+          } >> /tmp/diag27.txt 2>&1
           sleep 2
           systemctl stop denial.service getty@tty1.service 2>/dev/null || true
           pkill -TERM deniald boot-animation 2>/dev/null || true
@@ -68,17 +73,12 @@ jobs:
           done
           {
             printf '\033[2J\033[H'
-            sed -n '1,22p' /tmp/diag26.txt | cut -c1-84
+            sed -n '1,20p' /tmp/diag27.txt | cut -c1-84
           } > /dev/tty1 2>&1
           sleep 14
           {
             printf '\033[2J\033[H'
-            sed -n '23,48p' /tmp/diag26.txt | cut -c1-84
-          } > /dev/tty1 2>&1
-          sleep 14
-          {
-            printf '\033[2J\033[H'
-            sed -n '49,70p' /tmp/diag26.txt | cut -c1-84
+            sed -n '21,50p' /tmp/diag27.txt | cut -c1-84
           } > /dev/tty1 2>&1
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
