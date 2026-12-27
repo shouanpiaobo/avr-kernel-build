@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag2: rmtfs journal + remoteproc + modem/adsp dmesg)"
+      - name: "Repack tail.erofs (diag3: efs timing + late modem restart test)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -49,23 +49,29 @@ jobs:
           done
           {
             printf '\033[2J\033[H'
-            echo "=== DIAG2a: RMTFS / UNITS / REMOTEPROC ==="
-            echo "--- journal rmtfs ---"
-            timeout 5 journalctl -u rmtfs -n 18 --no-pager -o cat 2>&1 | tail -n 18 | cut -c1-88
-            echo "--- rmtfs mem dev ---"
-            ls -l /dev/qcom_rmtfs* /dev/rmtfs* 2>&1 | head -n 6
-            echo "--- units ---"
-            systemctl list-units --all 2>/dev/null | grep -iE "rmtfs|pd-|mapper|qrtr|dmail|modem" | head -n 8 | cut -c1-88
-            echo "--- remoteproc ---"
-            for r in /sys/class/remoteproc/remoteproc*; do echo "$(basename $r): $(cat $r/name 2>/dev/null) $(cat $r/state 2>/dev/null)"; done
+            echo "=== DIAG3a: EFS TIMING ==="
+            echo "uptime: $(cut -d" " -f1 /proc/uptime)"
+            echo "--- journal -b rmtfs (monotonic) ---"
+            timeout 5 journalctl -b -o short-monotonic -u rmtfs -n 10 --no-pager 2>&1 | cut -c1-88
+            echo "--- symlink mtimes ---"
+            ls -l --time-style=+%H:%M:%S /dev/disk/by-partlabel/modemst1 /dev/disk/by-partlabel/modemst2 /dev/disk/by-partlabel/fsg /dev/disk/by-partlabel/fsc 2>&1
+            echo "--- ps ---"
+            ps aux 2>/dev/null | grep -iE "rmtfs|dmail" | grep -v grep
           } > /dev/tty1 2>&1
-          sleep 14
+          sleep 13
           {
             printf '\033[2J\033[H'
-            echo "=== DIAG2b: DMESG q6v5/adsp/modem/glink/rmt ==="
-            dmesg | grep -iE "q6v5|adsp|modem|glink|rmtfs|rmts|qrtr|smp2p|ipa|efs" | tail -n 30 | cut -c1-88
+            echo "=== DIAG3b: restart modem @ uptime $(cut -d" " -f1 /proc/uptime) ==="
+            systemctl restart rmtfs 2>&1 | head -n 3
+            echo "stop:"; echo stop > /sys/class/remoteproc/remoteproc0/state 2>&1
+            sleep 1
+            echo "start:"; echo start > /sys/class/remoteproc/remoteproc0/state 2>&1
+            sleep 3
+            for r in /sys/class/remoteproc/remoteproc*; do echo "$(basename $r): $(cat $r/name 2>/dev/null) $(cat $r/state 2>/dev/null)"; done
+            echo "--- rmtfs journal tail ---"
+            timeout 5 journalctl -b -o short-monotonic -u rmtfs -n 6 --no-pager 2>&1 | cut -c1-88
             echo "--- dmesg tail ---"
-            dmesg | tail -n 5 | cut -c1-88
+            dmesg | grep -iE "remoteproc|modem|efs|rmtfs|glink" | tail -n 10 | cut -c1-88
           } > /dev/tty1 2>&1
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
