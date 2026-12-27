@@ -1910,7 +1910,7 @@ OLD_ADSP_PAS = """\tadsp_pas: remoteproc-adsp@06800000 {
 \t};"""
 
 NEW_ADSP_PAS = """\tadsp_pas: remoteproc-adsp@06800000 {
-\t\tcompatible = "qcom,molokai-adsp-pas", "qcom,kaanapali-adsp-pas", "qcom,sm8550-adsp-pas";
+\t\tcompatible = "qcom,kaanapali-adsp-pas", "qcom,sm8550-adsp-pas";
 \t\treg = <0x0 0x06800000 0x0 0x10000>;
 
 \t\tinterrupts-extended = <&pdc 6 IRQ_TYPE_EDGE_RISING>,
@@ -1937,6 +1937,9 @@ NEW_ADSP_PAS = """\tadsp_pas: remoteproc-adsp@06800000 {
 \t\tmemory-region = <&adspslpi_mem>, <&q6_adsp_dtb_mem>;
 \t\tfirmware-name = "qcom/adsp.mdt", "qcom/adsp_dtb.mdt";
 
+\t\tinterconnects = <&avr_lpass_lpicx_noc 0 QCOM_ICC_TAG_ALWAYS
+\t\t\t\t &avr_mc_virt 1 QCOM_ICC_TAG_ALWAYS>;
+
 \t\tqcom,qmp = <&aoss_qmp>;
 
 \t\tqcom,smem-states = <&adsp_smp2p_out 0>;
@@ -1956,6 +1959,29 @@ NEW_ADSP_PAS = """\tadsp_pas: remoteproc-adsp@06800000 {
 \t};"""
 
 replace_once(DTSI, OLD_ADSP_PAS, NEW_ADSP_PAS, "alor.dtsi mainline ADSP PAS")
+
+# 4c3. AVR: mainline kaanapali ICC providers so the ADSP can vote LPASS -> EBI
+ICC_NODES = """
+/* AVR: mainline kaanapali interconnect providers (ADSP LPASS DDR vote) */
+&soc {
+	avr_mc_virt: interconnect-mc-virt {
+		compatible = "qcom,kaanapali-mc-virt";
+		#interconnect-cells = <2>;
+		qcom,bcm-voters = <&apps_bcm_voter>;
+	};
+
+	avr_lpass_lpicx_noc: icc@7420000 {
+		compatible = "qcom,kaanapali-lpass-lpicx-noc";
+		reg = <0x0 0x07420000 0x0 0x44080>;
+		qcom,bcm-voters = <&apps_bcm_voter>;
+		#interconnect-cells = <2>;
+	};
+};
+"""
+
+_dts = DTS.read_text(encoding="utf-8")
+if "avr_lpass_lpicx_noc" not in _dts:
+    DTS.write_text(_dts + ICC_NODES, encoding="utf-8")
 
 OLD_SOCCP_PAS = """\tsoccp_pas: remoteproc-soccp@a3380000 {
 \t\tcompatible = "qcom,alor-soccp-pas";
