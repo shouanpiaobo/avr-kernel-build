@@ -1961,6 +1961,50 @@ NEW_ADSP_PAS = """\tadsp_pas: remoteproc-adsp@06800000 {
 \t\t\t\t\tIPCC_MPROC_SIGNAL_GLINK_QMP>;
 \t\t\tqcom,remote-pid = <2>;
 \t\t\tlabel = "lpass";
+
+\t\t\tfastrpc {
+\t\t\t\tcompatible = "qcom,kaanapali-fastrpc";
+\t\t\t\tqcom,glink-channels = "fastrpcglink-apps-dsp";
+\t\t\t\tlabel = "adsp";
+\t\t\t\t#address-cells = <1>;
+\t\t\t\t#size-cells = <0>;
+
+\t\t\t\tcompute-cb@3 {
+\t\t\t\t\tcompatible = "qcom,fastrpc-compute-cb";
+\t\t\t\t\treg = <3>;
+\t\t\t\t\tiommus = <&apps_smmu 0x1003 0x80>, <&apps_smmu 0x1043 0x20>;
+\t\t\t\t\tdma-coherent;
+\t\t\t\t};
+
+\t\t\t\tcompute-cb@4 {
+\t\t\t\t\tcompatible = "qcom,fastrpc-compute-cb";
+\t\t\t\t\treg = <4>;
+\t\t\t\t\tiommus = <&apps_smmu 0x1004 0x80>, <&apps_smmu 0x1044 0x20>;
+\t\t\t\t\tdma-coherent;
+\t\t\t\t};
+
+\t\t\t\tcompute-cb@5 {
+\t\t\t\t\tcompatible = "qcom,fastrpc-compute-cb";
+\t\t\t\t\treg = <5>;
+\t\t\t\t\tiommus = <&apps_smmu 0x1005 0x80>, <&apps_smmu 0x1045 0x20>;
+\t\t\t\t\tdma-coherent;
+\t\t\t\t};
+
+\t\t\t\tcompute-cb@6 {
+\t\t\t\t\tcompatible = "qcom,fastrpc-compute-cb";
+\t\t\t\t\treg = <6>;
+\t\t\t\t\tiommus = <&apps_smmu 0x1006 0x80>, <&apps_smmu 0x1046 0x20>;
+\t\t\t\t\tdma-coherent;
+\t\t\t\t};
+
+\t\t\t\tcompute-cb@7 {
+\t\t\t\t\tcompatible = "qcom,fastrpc-compute-cb";
+\t\t\t\t\treg = <7>;
+\t\t\t\t\tiommus = <&apps_smmu 0x1007 0x40>, <&apps_smmu 0x1067 0x0>,
+\t\t\t\t\t\t <&apps_smmu 0x1087 0x0>;
+\t\t\t\t\tdma-coherent;
+\t\t\t\t};
+\t\t\t};
 \t\t};
 \t};"""
 
