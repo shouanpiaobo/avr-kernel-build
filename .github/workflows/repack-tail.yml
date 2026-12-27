@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag43: Mesa/EGL errors from journal + droidloom logs)"
+      - name: "Repack tail.erofs (diag44: aw88261 reset pulse + sound check)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -40,16 +40,14 @@ jobs:
 
           cat > "tail-stage/$REL/libexec/avr-diag.sh" << 'EOF'
           #!/bin/sh
-          sleep 25
-          journalctl -b --no-pager -o short > /tmp/j43.txt 2>&1
-          grep -iE 'egl|eglconfig|dri2|dri3|freedreno|turnip|mesa|surfaceflinger|drm' /tmp/j43.txt | tail -n 12 | cut -c1-84 > /tmp/d43a.txt
+          sleep 20
+          journalctl -k --no-pager -o short > /tmp/k44.txt 2>&1
+          grep -iE 'i2c|geni|aw88261|awinic' /tmp/k44.txt | tail -n 12 > /tmp/d44a.txt
+          grep -iE 'snd|sound|asoc|sc8280|aw88261' /tmp/k44.txt | tail -n 14 > /tmp/d44b.txt
           {
-            echo "--- droidloom dirs ---"
-            ls -d /run/droidloom* /var/lib/droidloom* 2>&1 | head -n 4
-            find /run /var/lib/droidloom /var/log -maxdepth 3 -type f \( -iname '*logcat*' -o -iname '*android*log*' \) 2>/dev/null | head -n 6
-            echo "--- journal hits (droidloom) ---"
-            grep -iE 'droidloom|android' /tmp/j43.txt | grep -iE 'error|fail|abort|egl|fatal' | tail -n 5 | cut -c1-84
-          } > /tmp/d43b.txt
+            echo "cards:"
+            cat /proc/asound/cards 2>&1 | head -n 6
+          } >> /tmp/d44b.txt
           sleep 2
           systemctl stop denial.service getty@tty1.service 2>/dev/null || true
           pkill -TERM deniald boot-animation 2>/dev/null || true
@@ -57,7 +55,7 @@ jobs:
           for v in /sys/class/vtconsole/vtcon*; do
             echo 1 > "$v/bind" 2>/dev/null || true
           done
-          for f in /tmp/d43a.txt /tmp/d43b.txt; do
+          for f in /tmp/d44a.txt /tmp/d44b.txt; do
             {
               printf '\033[2J\033[H'
               head -n 14 "$f" | cut -c1-80
