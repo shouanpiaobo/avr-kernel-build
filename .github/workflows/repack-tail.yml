@@ -31,45 +31,44 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (fix25: keep mirror swap, drop boot pacman -Sy, clean stale db.lck)"
+      - name: "Repack tail.erofs (diag10: store-init log + droidloom.conf + ghfast reachability)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
           REL=$(ls tail-stage | head -n 1)
           echo "Release dir: $REL"
 
-          cat > "tail-stage/$REL/libexec/avr-store-init.sh" << 'EOF'
+          cat > "tail-stage/$REL/libexec/avr-diag.sh" << 'EOF'
           #!/bin/sh
-          LOG=/run/avr-store.log
+          sleep 20
+          systemctl stop denial.service getty@tty1.service 2>/dev/null || true
+          pkill -TERM deniald boot-animation 2>/dev/null || true
+          sleep 2
+          for v in /sys/class/vtconsole/vtcon*; do
+            echo 1 > "$v/bind" 2>/dev/null || true
+          done
           {
-            echo "=== avr-store-init: $(date) ==="
-            if grep -q mirror.archlinuxarm.org /etc/pacman.d/mirrorlist 2>/dev/null; then
-              cp -a /etc/pacman.d/mirrorlist /etc/pacman.d/mirrorlist.avr-orig
-              {
-                echo "# AVR: fast mirrors (Tsinghua, USTC), falling back to the official one"
-                echo 'Server = https://mirrors.tuna.tsinghua.edu.cn/archlinuxarm/$arch/$repo'
-                echo 'Server = https://mirrors.ustc.edu.cn/archlinuxarm/$arch/$repo'
-                echo 'Server = http://mirror.archlinuxarm.org/$arch/$repo'
-              } > /etc/pacman.d/mirrorlist
-              echo "mirrorlist: rewritten"
-            else
-              echo "mirrorlist: already swapped"
-            fi
-            if [ -f /var/lib/pacman/db.lck ]; then
-              if pgrep -x pacman >/dev/null 2>&1; then
-                echo "db.lck present and pacman is running, leaving it"
-              else
-                rm -f /var/lib/pacman/db.lck
-                echo "db.lck: stale lock removed"
-              fi
-            else
-              echo "db.lck: absent"
-            fi
-            echo "sync dbs:"
-            ls -l /var/lib/pacman/sync/ 2>&1 | head -n 8
-          } > "$LOG" 2>&1
+            printf '\033[2J\033[H'
+            echo "=== DIAG10a: store-init log ==="
+            cat /run/avr-store.log 2>&1 | head -n 20
+            echo "--- droidloom.conf now ---"
+            grep -vE '^ *#' /etc/pacman.d/droidloom.conf 2>&1
+            echo "--- sync ---"; ls /var/lib/pacman/sync 2>&1 | head -n 8
+            echo "--- pkg cache partials ---"; ls /var/cache/pacman/pkg 2>&1 | grep -i '\.part\|droidloom' | head -n 6
+          } > /dev/tty1 2>&1
+          sleep 14
+          {
+            printf '\033[2J\033[H'
+            echo "=== DIAG10b: reachability from phone ==="
+            echo "--- github.io asset (expect 404) ---"
+            curl -s -m 12 -o /dev/null -w 'githubio: %{http_code} %{time_total}s\n' https://denialwm.github.io/droidloom/aarch64/droidloom-runtime-0.1.0-74-aarch64.pkg.tar.zst 2>&1
+            echo "--- ghfast proxy 200KB ---"
+            curl -s -m 25 -r 0-200000 -o /dev/null -w 'ghfast: %{http_code} %{size_download}B %{time_total}s %{speed_download}B/s\n' https://ghfast.top/https://github.com/denialwm/droidloom/releases/download/packages/droidloom-runtime-0.1.0-74-aarch64.pkg.tar.zst 2>&1
+            echo "--- ghproxy.net 200KB ---"
+            curl -s -m 25 -r 0-200000 -o /dev/null -w 'ghproxy: %{http_code} %{size_download}B %{time_total}s %{speed_download}B/s\n' https://ghproxy.net/https://github.com/denialwm/droidloom/releases/download/packages/droidloom-runtime-0.1.0-74-aarch64.pkg.tar.zst 2>&1
+          } > /dev/tty1 2>&1
           EOF
-          chmod 755 "tail-stage/$REL/libexec/avr-store-init.sh"
+          chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
 
           chmod 755 tail-stage
           mkfs.erofs -b4096 -zlz4hc --all-root -T0 out/tail.erofs tail-stage
