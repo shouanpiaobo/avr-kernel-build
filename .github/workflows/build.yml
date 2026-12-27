@@ -85,8 +85,9 @@ jobs:
           required=""
           EOF
           cat > "tail-stage/$REL/phone.conf" << 'EOF'
-          # Lenovo Legion Y70 (2026) / avr — Stage 6: 5G SIM Modem via dmail
+          # Lenovo Legion Y70 (2026) / avr — Stage 8: modem + sensors on the ADSP
           modem=dmail
+          sensors=adsp
           EOF
           mkdir -p "tail-stage/$REL/dmail"
           cat > "tail-stage/$REL/dmail/device.toml" << 'EOF'
