@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag38: kernel log from journal)"
+      - name: "Repack tail.erofs (diag39: AW88261 + MI2S sound check)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -41,19 +41,17 @@ jobs:
           cat > "tail-stage/$REL/libexec/avr-diag.sh" << 'EOF'
           #!/bin/sh
           sleep 20
-          journalctl -k --no-pager -o short 2>&1 > /tmp/k38.txt
+          journalctl -k --no-pager -o short > /tmp/k39.txt 2>&1
+          grep -n -iE 'aw88261|awinic|wsa_macro|wcd939|snd|asoc|sound|MI2S' /tmp/k39.txt | tail -n 26 > /tmp/d39a.txt
           {
-            echo "KLINES=$(wc -l < /tmp/k38.txt)"
-            grep -n -E 'WARNING:|Internal error|Unable to handle|Oops|kernel BUG|wsa_macro_probe' /tmp/k38.txt | head -n 10 | cut -c1-80
-          } > /tmp/d38a.txt
-          k=$(grep -n -E 'WARNING:|Internal error|Unable to handle|Oops|kernel BUG' /tmp/k38.txt | head -n 1 | cut -d: -f1)
-          if [ -n "$k" ]; then
-            s=$((k-2)); [ "$s" -lt 1 ] && s=1
-            sed -n "${s},$((k+18))p" /tmp/k38.txt > /tmp/d38b.txt
-          else
-            echo "no WARNING/Internal error marker in journal -k" > /tmp/d38b.txt
-            tail -n 15 /tmp/k38.txt >> /tmp/d38b.txt
-          fi
+            echo "cards:"
+            cat /proc/asound/cards 2>&1 | head -n 8
+            echo "--- i2c ---"
+            ls /sys/bus/i2c/devices 2>/dev/null | head -n 14
+            echo "--- stockfw ---"
+            ls /run/stock-firmware 2>/dev/null | head -n 8
+            ls /run/stock-firmware/vendor/firmware 2>/dev/null | grep -i 'aw\|882' | head -n 8
+          } > /tmp/d39b.txt
           sleep 2
           systemctl stop denial.service getty@tty1.service 2>/dev/null || true
           pkill -TERM deniald boot-animation 2>/dev/null || true
@@ -61,7 +59,7 @@ jobs:
           for v in /sys/class/vtconsole/vtcon*; do
             echo 1 > "$v/bind" 2>/dev/null || true
           done
-          for f in /tmp/d38a.txt /tmp/d38b.txt; do
+          for f in /tmp/d39a.txt /tmp/d39b.txt; do
             {
               printf '\033[2J\033[H'
               cut -c1-84 "$f"
