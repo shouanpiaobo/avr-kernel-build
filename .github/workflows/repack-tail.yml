@@ -31,35 +31,18 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (fix4: pre-step probe + early symlinks)"
+      - name: "Repack tail.erofs (fix5: inline pre-step probe + early symlinks)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
           REL=$(ls tail-stage | head -n 1)
           echo "Release dir: $REL"
 
-          # 1. pre-step script: probe EFS symlink/device as seen by the rmtfs service, then create symlinks
-          cat > "tail-stage/$REL/libexec/avr-early-efs.sh" << 'EOF'
-          #!/bin/sh
-          echo "avr-probe: up=$(cut -d" " -f1 /proc/uptime) date=$(date +%T)"
-          echo "avr-probe: by-partlabel:"; ls -l /dev/disk/by-partlabel/modemst1 /dev/disk/by-partlabel/modemst2 2>&1
-          echo "avr-probe: nodes:"; ls -l /dev/sdf6 /dev/sdf7 2>&1
-          echo "avr-probe: read-test:"; dd if=/dev/disk/by-partlabel/modemst1 of=/dev/null bs=512 count=1 2>&1 | tail -n 1
-          mkdir -p /dev/disk/by-partlabel
-          k=0
-          for d in /sys/class/block/*; do
-            n=$(sed -n "s/^PARTNAME=//p" "$d/uevent" 2>/dev/null)
-            if [ -n "$n" ]; then ln -sf "../../$(basename "$d")" "/dev/disk/by-partlabel/$n"; k=$((k+1)); fi
-          done
-          echo "avr-probe: linked=$k"
-          ls -l /dev/disk/by-partlabel/modemst1 2>&1
-          EOF
-          chmod 755 "tail-stage/$REL/libexec/avr-early-efs.sh"
-
+          # 1. rmtfs drop-in: inline pre-step (modules dir not mounted yet at ~3s, so no libexec script)
           mkdir -p "tail-stage/$REL/systemd/system/rmtfs.service.d"
           cat > "tail-stage/$REL/systemd/system/rmtfs.service.d/10-avr-early-efs.conf" << 'EOF'
           [Service]
-          ExecStartPre=/bin/sh -c 'exec /usr/lib/modules/$(uname -r)/libexec/avr-early-efs.sh'
+          ExecStartPre=/bin/sh -c 'read up rest < /proc/uptime; echo "avr-probe: up=$up date=$(date +%T)"; ls -l /dev/disk/by-partlabel/modemst1 /dev/disk/by-partlabel/modemst2 2>&1; ls -l /dev/sdf6 /dev/sdf7 2>&1; dd if=/dev/disk/by-partlabel/modemst1 of=/dev/null bs=512 count=1 2>&1 | tail -n 1; mkdir -p /dev/disk/by-partlabel; k=0; for d in /sys/class/block/*; do n=$(sed -n s/^PARTNAME=//p $d/uevent 2>/dev/null); if [ -n "$n" ]; then ln -sf ../../$(basename $d) /dev/disk/by-partlabel/$n; k=$((k+1)); fi; done; echo "avr-probe: linked=$k"; ls -l /dev/disk/by-partlabel/modemst1 2>&1; true'
           EOF
 
           # 2. diag: show service-side probe lines + modem state
