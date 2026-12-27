@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag36: fault header by marker)"
+      - name: "Repack tail.erofs (diag37: dmesg head lines)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -41,13 +41,13 @@ jobs:
           cat > "tail-stage/$REL/libexec/avr-diag.sh" << 'EOF'
           #!/bin/sh
           sleep 25
-          dmesg > /tmp/dm36.txt 2>&1
-          grep -n -E 'WARNING:|Unable to handle|Internal error|BUG:|Oops|Call trace:|denied|not permitted' /tmp/dm36.txt | head -n 10 > /tmp/d36h.txt
-          k=$(grep -n -E 'WARNING:|Unable to handle|Internal error|BUG:|Oops' /tmp/dm36.txt | head -n 1 | cut -d: -f1)
-          [ -z "$k" ] && k=$(grep -n 'Call trace:' /tmp/dm36.txt | head -n 1 | cut -d: -f1)
-          [ -z "$k" ] && k=1
-          s=$((k-3)); [ "$s" -lt 1 ] && s=1
-          sed -n "${s},$((k+16))p" /tmp/dm36.txt > /tmp/d36a.txt
+          dmesg > /tmp/dm37.txt 2>&1
+          {
+            echo "WARN=$(grep -c 'WARNING:' /tmp/dm37.txt) INT=$(grep -c 'Internal error' /tmp/dm37.txt) OOPS=$(grep -c 'Oops' /tmp/dm37.txt) BUG=$(grep -c 'kernel BUG' /tmp/dm37.txt)"
+            echo "LINES=$(wc -l < /tmp/dm37.txt)"
+            sed -n '1,16p' /tmp/dm37.txt
+          } > /tmp/d37a.txt
+          sed -n '17,34p' /tmp/dm37.txt > /tmp/d37b.txt
           sleep 2
           systemctl stop denial.service getty@tty1.service 2>/dev/null || true
           pkill -TERM deniald boot-animation 2>/dev/null || true
@@ -55,7 +55,7 @@ jobs:
           for v in /sys/class/vtconsole/vtcon*; do
             echo 1 > "$v/bind" 2>/dev/null || true
           done
-          for f in /tmp/d36h.txt /tmp/d36a.txt; do
+          for f in /tmp/d37a.txt /tmp/d37b.txt; do
             {
               printf '\033[2J\033[H'
               cut -c1-84 "$f"
