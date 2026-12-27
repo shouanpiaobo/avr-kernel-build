@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag16: adsp interrupts + firmware files)"
+      - name: "Repack tail.erofs (diag17: adsp early_boot attach result)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -49,25 +49,21 @@ jobs:
           done
           {
             printf '\033[2J\033[H'
-            echo "=== DIAG16a: interrupts + firmware ==="
-            echo "--- adsp firwmare ---"
-            ls -l /lib/firmware/qcom/ 2>&1 | grep -iE 'adsp' | head -n 6
-            echo "--- smp2p/pdc irqs (before) ---"
-            grep -iE 'smp2p|pdc|wdog|adsp' /proc/interrupts 2>&1 | head -n 24
-            echo "--- rproc1 ---"
-            ls /sys/class/remoteproc/remoteproc1/ 2>&1
+            echo "=== DIAG17a: adsp early_boot attach ==="
+            echo "--- dmesg adsp ---"
+            dmesg | grep -iE "adsp|6800000|q6v5" | head -n 26 | cut -c1-88
+            echo "--- states ---"
+            for r in /sys/class/remoteproc/remoteproc*; do echo "$(basename $r): $(cat $r/name 2>/dev/null) $(cat $r/state 2>/dev/null)"; done
           } > /dev/tty1 2>&1
           sleep 14
           {
             printf '\033[2J\033[H'
-            echo "=== DIAG16b: start adsp then irq counts ==="
+            echo "=== DIAG17b: try manual start if offline ==="
+            echo "state before: $(cat /sys/class/remoteproc/remoteproc1/state 2>&1)"
             echo start > /sys/class/remoteproc/remoteproc1/state 2>&1
             sleep 7
-            echo "--- smp2p irqs (after) ---"
-            grep -iE 'smp2p|pdc|wdog|adsp' /proc/interrupts 2>&1 | head -n 24
-            echo "--- state ---"
-            cat /sys/class/remoteproc/remoteproc1/state 2>&1
-            dmesg | grep -iE 'adsp|6800000' | tail -n 6 | cut -c1-88
+            echo "state after: $(cat /sys/class/remoteproc/remoteproc1/state 2>&1)"
+            dmesg | grep -iE "adsp|6800000|attach|ready" | tail -n 12 | cut -c1-88
           } > /dev/tty1 2>&1
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
