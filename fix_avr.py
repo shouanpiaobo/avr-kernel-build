@@ -829,7 +829,7 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 
 \t/* Mainline Adreno 829 GPU + GMU (Molokai / SM8845) */
 \tgpu: gpu@3d00000 {
-\t\tcompatible = "qcom,adreno-44030a00", "qcom,adreno";
+\t\tcompatible = "qcom,adreno-44030a20", "qcom,adreno";
 \t\treg = <0x0 0x03d00000 0x0 0x6c000>,
 \t\t      <0x0 0x03d9e000 0x0 0x2000>;
 \t\treg-names = "kgsl_3d0_reg_memory",
@@ -2366,7 +2366,7 @@ OLD_ADRENO_H = """static inline int adreno_is_a830(struct adreno_gpu *gpu)"""
 
 NEW_ADRENO_H = """static inline int adreno_is_a829(struct adreno_gpu *gpu)
 {
-\treturn gpu->info->chip_ids[0] == 0x44030a00;
+\treturn gpu->info->chip_ids[0] == 0x44030a20;
 }
 
 static inline int adreno_is_a830(struct adreno_gpu *gpu)"""
@@ -2509,7 +2509,7 @@ NEW_CAT_GPU = """\t\t.speedbins = ADRENO_SPEEDBINS(
 \t\t\t{ 221, 3 },
 \t\t),
 \t}, {
-\t\t.chip_ids = ADRENO_CHIP_IDS(0x44030a00),
+\t\t.chip_ids = ADRENO_CHIP_IDS(0x44030a20),
 \t\t.family = ADRENO_8XX_GEN2,
 \t\t.fw = {
 \t\t\t[ADRENO_FW_SQE] = "gen80900_sqe.fw",
