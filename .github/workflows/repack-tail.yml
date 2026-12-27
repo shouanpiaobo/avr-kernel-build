@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag8: net + pacman repo state)"
+      - name: "Repack tail.erofs (diag9: repo URLs + full pacman -Sy log)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -49,27 +49,24 @@ jobs:
           done
           {
             printf '\033[2J\033[H'
-            echo "=== DIAG8a: NET ==="
-            ip -br a 2>&1 | head -n 6
-            ip r 2>&1 | head -n 4
-            echo "--- resolv ---"; cat /etc/resolv.conf 2>&1 | head -n 4
-            echo "--- ping dns ---"; ping -c 1 -W 3 223.5.5.5 2>&1 | tail -n 2
-            echo "--- curl https ---"
-            curl -s -m 8 -o /dev/null -w 'http=%{http_code}\n' https://geo.mirror.pkgbuild.com/ 2>&1
-            echo "--- remote proc ---"
-            for r in /sys/class/remoteproc/remoteproc*; do echo "$(basename $r): $(cat $r/name 2>/dev/null) $(cat $r/state 2>/dev/null)"; done
+            echo "=== DIAG9a: REPO URLS ==="
+            echo "--- mirrorlist servers ---"
+            grep -m 2 '^ *Server' /etc/pacman.d/mirrorlist 2>&1
+            echo "--- denial.conf ---"
+            grep -v '^ *#' /etc/pacman.d/denial.conf 2>&1 | head -n 10
+            echo "--- phonewave ---"
+            grep -v '^ *#' /etc/pacman.d/phonewave-noextract.conf 2>&1 | head -n 8
+            echo "--- droidloom ---"
+            grep -v '^ *#' /etc/pacman.d/droidloom.conf 2>&1 | head -n 8
           } > /dev/tty1 2>&1
-          sleep 14
+          ( timeout 100 pacman -Sy --noconfirm > /tmp/pacsy.log 2>&1; echo "rc=$?" >> /tmp/pacsy.log ) &
+          sleep 30
           {
             printf '\033[2J\033[H'
-            echo "=== DIAG8b: PACMAN ==="
-            echo "--- sync dbs ---"; ls -l /var/lib/pacman/sync/ 2>&1 | head -n 8
-            echo "--- mirrorlist ---"; head -n 5 /etc/pacman.d/mirrorlist 2>&1
-            echo "--- pacman.conf repos ---"; grep -nE '^\[|^Server|^Include' /etc/pacman.conf 2>&1 | head -n 12
-            echo "--- pacman -Sy ---"
-            timeout 25 pacman -Sy --noconfirm 2>&1 | tail -n 6
-            echo "--- pacman -Ss firefox ---"
-            pacman -Ss firefox 2>&1 | head -n 4
+            echo "=== DIAG9b: pacman -Sy log ==="
+            tail -n 16 /tmp/pacsy.log 2>&1
+            echo "--- sync dbs ---"
+            ls /var/lib/pacman/sync/ 2>&1 | head -n 10
           } > /dev/tty1 2>&1
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
