@@ -31,13 +31,21 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag3: efs timing + late modem restart test)"
+      - name: "Repack tail.erofs (fix attempt: early by-partlabel symlinks before rmtfs)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
           REL=$(ls tail-stage | head -n 1)
           echo "Release dir: $REL"
 
+          # 1. rmtfs drop-in: create by-partlabel symlinks before rmtfs starts (race with udev)
+          mkdir -p "tail-stage/$REL/systemd/system/rmtfs.service.d"
+          cat > "tail-stage/$REL/systemd/system/rmtfs.service.d/10-avr-early-efs.conf" << 'EOF'
+          [Service]
+          ExecStartPre=/bin/sh -c 'mkdir -p /dev/disk/by-partlabel; for d in /sys/class/block/*; do n=$(sed -n s/^PARTNAME=//p $d/uevent 2>/dev/null); [ -n "$n" ] && ln -sf ../../$(basename $d) /dev/disk/by-partlabel/$n; done; echo "avr-early-efs: $(cut -d" " -f1 /proc/uptime)s" > /run/avr-early.log; ls -l /dev/disk/by-partlabel/modemst1 /dev/disk/by-partlabel/modemst2 /dev/disk/by-partlabel/fsg /dev/disk/by-partlabel/fsc >> /run/avr-early.log 2>&1'
+          EOF
+
+          # 2. diag: show whether the modem survived after early symlink creation
           cat > "tail-stage/$REL/libexec/avr-diag.sh" << 'EOF'
           #!/bin/sh
           sleep 20
@@ -49,29 +57,16 @@ jobs:
           done
           {
             printf '\033[2J\033[H'
-            echo "=== DIAG3a: EFS TIMING ==="
+            echo "=== DIAG4: EARLY EFS SYMLINK FIX ==="
             echo "uptime: $(cut -d" " -f1 /proc/uptime)"
-            echo "--- journal -b rmtfs (monotonic) ---"
-            timeout 5 journalctl -b -o short-monotonic -u rmtfs -n 10 --no-pager 2>&1 | cut -c1-88
-            echo "--- symlink mtimes ---"
-            ls -l --time-style=+%H:%M:%S /dev/disk/by-partlabel/modemst1 /dev/disk/by-partlabel/modemst2 /dev/disk/by-partlabel/fsg /dev/disk/by-partlabel/fsc 2>&1
-            echo "--- ps ---"
-            ps aux 2>/dev/null | grep -iE "rmtfs|dmail" | grep -v grep
-          } > /dev/tty1 2>&1
-          sleep 13
-          {
-            printf '\033[2J\033[H'
-            echo "=== DIAG3b: restart modem @ uptime $(cut -d" " -f1 /proc/uptime) ==="
-            systemctl restart rmtfs 2>&1 | head -n 3
-            echo "stop:"; echo stop > /sys/class/remoteproc/remoteproc0/state 2>&1
-            sleep 1
-            echo "start:"; echo start > /sys/class/remoteproc/remoteproc0/state 2>&1
-            sleep 3
+            echo "--- /run/avr-early.log ---"
+            cat /run/avr-early.log 2>&1 | head -n 6
+            echo "--- journal -b rmtfs ---"
+            timeout 5 journalctl -b -o short-monotonic -u rmtfs -n 8 --no-pager 2>&1 | cut -c1-88
+            echo "--- remoteproc ---"
             for r in /sys/class/remoteproc/remoteproc*; do echo "$(basename $r): $(cat $r/name 2>/dev/null) $(cat $r/state 2>/dev/null)"; done
-            echo "--- rmtfs journal tail ---"
-            timeout 5 journalctl -b -o short-monotonic -u rmtfs -n 6 --no-pager 2>&1 | cut -c1-88
-            echo "--- dmesg tail ---"
-            dmesg | grep -iE "remoteproc|modem|efs|rmtfs|glink" | tail -n 10 | cut -c1-88
+            echo "--- dmesg modem/efs ---"
+            dmesg | grep -iE "remoteproc|modem|efs|rmtfs|ipa" | tail -n 16 | cut -c1-88
           } > /dev/tty1 2>&1
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
