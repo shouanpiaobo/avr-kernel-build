@@ -210,16 +210,19 @@ jobs:
             else
               echo "mirrorlist: already swapped"
             fi
-            if [ -f /etc/pacman.d/droidloom.conf ] && ! grep -q ghfast.top /etc/pacman.d/droidloom.conf; then
-              cp -a /etc/pacman.d/droidloom.conf /etc/pacman.d/droidloom.conf.avr-orig
-              {
-                echo "[droidloom]"
-                echo "SigLevel = Never"
-                echo "Server = https://denialwm.github.io/droidloom/aarch64"
-                echo "Server = https://ghfast.top/https://github.com/denialwm/droidloom/releases/download/packages"
-                echo "CacheServer = https://ghfast.top/https://github.com/denialwm/droidloom/releases/download/packages"
-              } > /etc/pacman.d/droidloom.conf
-              echo "droidloom.conf: rewritten (ghfast proxy as fallback Server)"
+            cp -a /etc/pacman.d/droidloom.conf /etc/pacman.d/droidloom.conf.avr-orig 2>/dev/null
+            {
+              echo "[droidloom]"
+              echo "SigLevel = Never"
+              echo "Server = https://denialwm.github.io/droidloom/aarch64"
+              echo "Server = https://gh-proxy.com/https://github.com/denialwm/droidloom/releases/download/packages"
+              echo "Server = https://ghproxy.net/https://github.com/denialwm/droidloom/releases/download/packages"
+              echo "Server = https://github.com/denialwm/droidloom/releases/download/packages"
+            } > /etc/pacman.d/droidloom.conf
+            echo "droidloom.conf: rewritten (gh-proxy / ghproxy.net fallbacks)"
+            if ! grep -q "^IgnorePkg" /etc/pacman.conf; then
+              sed -i '/^\[options\]/a IgnorePkg = droidloom-image droidloom-runtime droidloom-base droidloom-gui droidloom-gapps' /etc/pacman.conf
+              echo "pacman.conf: IgnorePkg droidloom-* added (GitHub-hosted big packages)"
             fi
             if [ -f /var/lib/pacman/db.lck ] && ! pgrep -x pacman >/dev/null 2>&1; then
               rm -f /var/lib/pacman/db.lck
