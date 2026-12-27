@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag29: audio + gaming tooling)"
+      - name: "Repack tail.erofs (diag30: audio only)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -42,29 +42,18 @@ jobs:
           #!/bin/sh
           sleep 25
           {
-            echo "=== DIAG29a: sound cards ==="
+            echo "=== DIAG30a: sound cards ==="
             cat /proc/asound/cards 2>&1 | head -n 8
             echo "--- audio modules ---"
             lsmod 2>/dev/null | grep -iE 'snd|wcd|wsa|swr|q6|apr|sdw' | cut -c1-78 | head -n 12
             echo "--- soundwire ---"
             ls /sys/bus/soundwire/devices 2>&1 | head -n 8
-          } > /tmp/diag29.txt 2>&1
+          } > /tmp/diag30.txt 2>&1
           sleep 2
           {
-            echo "=== DIAG29b: audio dmesg ==="
-            dmesg | grep -iE 'wcd939|wsa884|soundwire|swr|lpass|q6apm|q6prm|snd_soc|snd-soc|asoc|audio' | tail -n 20 | cut -c1-84
-          } >> /tmp/diag29.txt 2>&1
-          sleep 2
-          {
-            echo "=== DIAG29c: gaming tooling ==="
-            pacman -Q 2>/dev/null | grep -iE 'wine|steam|fex|dxvk|vkd3d|gamemode|vulkan|mesa' | head -n 10
-            echo "--- bins ---"
-            ls /usr/bin 2>/dev/null | grep -iE 'wine|fex|steam|game' | head -n 8
-            echo "--- vulkan icd ---"
-            ls /usr/share/vulkan/icd.d 2>&1 | head -n 6
-            echo "--- gpu ---"
-            grep -iE 'name|driver' /sys/class/drm/renderD128/device/uevent 2>&1 | head -n 4
-          } >> /tmp/diag29.txt 2>&1
+            echo "=== DIAG30b: audio dmesg ==="
+            dmesg | grep -iE 'wcd939|wsa884|soundwire|swr|lpass|q6apm|q6prm|snd_soc|snd-soc|asoc|audio|regulator' | tail -n 24 | cut -c1-84
+          } >> /tmp/diag30.txt 2>&1
           sleep 2
           systemctl stop denial.service getty@tty1.service 2>/dev/null || true
           pkill -TERM deniald boot-animation 2>/dev/null || true
@@ -74,17 +63,12 @@ jobs:
           done
           {
             printf '\033[2J\033[H'
-            sed -n '1,18p' /tmp/diag29.txt | cut -c1-84
+            sed -n '1,18p' /tmp/diag30.txt | cut -c1-84
           } > /dev/tty1 2>&1
           sleep 14
           {
             printf '\033[2J\033[H'
-            sed -n '19,40p' /tmp/diag29.txt | cut -c1-84
-          } > /dev/tty1 2>&1
-          sleep 14
-          {
-            printf '\033[2J\033[H'
-            sed -n '41,70p' /tmp/diag29.txt | cut -c1-84
+            sed -n '19,45p' /tmp/diag30.txt | cut -c1-84
           } > /dev/tty1 2>&1
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
