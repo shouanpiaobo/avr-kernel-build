@@ -34,6 +34,7 @@ IDS_H = ROOT / "include/dt-bindings/arm/qcom,ids.h"
 SOCINFO_C = ROOT / "drivers/soc/qcom/socinfo.c"
 PD_MAPPER_C = ROOT / "drivers/soc/qcom/qcom_pd_mapper.c"
 RPMHPD_C = ROOT / "drivers/pmdomain/qcom/rpmhpd.c"
+Q6V5_PAS_C = ROOT / "drivers/remoteproc/qcom_q6v5_pas.c"
 PINCTRL_C = ROOT / "drivers/pinctrl/qcom/pinctrl-alor.c"
 GOODIX_C = ROOT / "drivers/input/touchscreen/goodix_berlin_core.c"
 PANEL_DIR = ROOT / "drivers/gpu/drm/panel"
@@ -1909,7 +1910,7 @@ OLD_ADSP_PAS = """\tadsp_pas: remoteproc-adsp@06800000 {
 \t};"""
 
 NEW_ADSP_PAS = """\tadsp_pas: remoteproc-adsp@06800000 {
-\t\tcompatible = "qcom,kaanapali-adsp-pas", "qcom,sm8550-adsp-pas";
+\t\tcompatible = "qcom,molokai-adsp-pas", "qcom,kaanapali-adsp-pas", "qcom,sm8550-adsp-pas";
 \t\treg = <0x0 0x06800000 0x0 0x10000>;
 
 \t\tinterrupts-extended = <&pdc 6 IRQ_TYPE_EDGE_RISING>,
@@ -2080,6 +2081,41 @@ NEW_SOCCP_PAS = """\tsoccp_pas: remoteproc-soccp@a3380000 {
 \t};"""
 
 replace_once(DTSI, OLD_SOCCP_PAS, NEW_SOCCP_PAS, "alor.dtsi mainline SOCCP PAS (early-boot)")
+
+# 4c2. Molokai (SM8845) ADSP: the bootloader may have started it already, so try
+#      the PAS late-attach path (early_boot) instead of unconditionally resetting it.
+OLD_PAS_TABLE = "static const struct of_device_id qcom_pas_of_match[] = {"
+
+NEW_PAS_TABLE = """static const struct qcom_pas_data molokai_adsp_resource = {
+\t.crash_reason_smem = 423,
+\t.firmware_name = "adsp.mdt",
+\t.dtb_firmware_name = "adsp_dtb.mdt",
+\t.pas_id = 1,
+\t.dtb_pas_id = 0x24,
+\t.minidump_id = 5,
+\t.auto_boot = true,
+\t.early_boot = true,
+\t.proxy_pd_names = (char*[]){
+\t\t"lcx",
+\t\t"lmx",
+\t\tNULL
+\t},
+\t.load_state = "adsp",
+\t.ssr_name = "lpass",
+\t.sysmon_name = "adsp",
+\t.ssctl_id = 0x14,
+\t.smem_host_id = 2,
+};
+
+static const struct of_device_id qcom_pas_of_match[] = {"""
+
+replace_once(Q6V5_PAS_C, OLD_PAS_TABLE, NEW_PAS_TABLE, "q6v5_pas.c add molokai_adsp_resource (early_boot)")
+
+OLD_PAS_MATCH = '\t{ .compatible = "qcom,sm8750-mpss-pas", .data = &sm8750_mpss_resource },\n'
+NEW_PAS_MATCH = (OLD_PAS_MATCH +
+    '\t{ .compatible = "qcom,molokai-adsp-pas", .data = &molokai_adsp_resource },\n')
+
+replace_once(Q6V5_PAS_C, OLD_PAS_MATCH, NEW_PAS_MATCH, "q6v5_pas.c add qcom,molokai-adsp-pas match")
 
 # 4d. Add qcom,alor (SM8845) to Qualcomm PD-Mapper using kaanapali_domains
 OLD_PD_MAPPER = """\t{ .compatible = "qcom,kaanapali", .data = kaanapali_domains, },"""
