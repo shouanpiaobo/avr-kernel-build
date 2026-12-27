@@ -2070,43 +2070,42 @@ if "avr_lpass_lpicx_noc" not in _dts:
 
 # 4c4. Stage 8: audio SoC block (LPASS macros + SWRs) and sound card / codec
 AUDIO_DTS_B64 = (
-    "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"
-    "50e0"
+    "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"
 )
 _audio = zlib.decompress(base64.b64decode(AUDIO_DTS_B64)).decode()
 _dts = DTS.read_text(encoding="utf-8")
@@ -3499,5 +3498,30 @@ CONFIG_PSTORE_CONSOLE=y
 CONFIG_PSTORE_RAM=y
 CONFIG_SND_SOC_AW88261=m"""
 replace_once(DEV_CFG, OLD_CFG7B, NEW_CFG7B, "devices/avr/kernel.config molokai icc + pstore")
+
+
+# --- fix42: aw88261 reset-gpios pulse (amps don't ACK i2c without it) ---
+AW88261 = ROOT / "sound/soc/codecs/aw88261.c"
+OLD_AW_INC = "#include <linux/regmap.h>\n#include <linux/regulator/consumer.h>"
+NEW_AW_INC = "#include <linux/regmap.h>\n#include <linux/regulator/consumer.h>\n#include <linux/gpio/consumer.h>\n#include <linux/delay.h>"
+replace_once(AW88261, OLD_AW_INC, NEW_AW_INC, "aw88261.c include gpio/consumer + delay")
+
+OLD_AW_PROBE = "\taw88261->regmap = devm_regmap_init_i2c(i2c, &aw88261_remap_config);\n"
+NEW_AW_PROBE = """\t{
+\t\tstruct gpio_desc *reset;
+
+\t\treset = devm_gpiod_get_optional(&i2c->dev, "reset", GPIOD_OUT_HIGH);
+\t\tif (IS_ERR(reset))
+\t\t\treturn dev_err_probe(&i2c->dev, PTR_ERR(reset), "failed to get reset gpio\\n");
+\t\tif (reset) {
+\t\t\tmsleep(10);
+\t\t\tgpiod_set_value_cansleep(reset, 0);
+\t\t\tmsleep(10);
+\t\t}
+\t}
+
+\taw88261->regmap = devm_regmap_init_i2c(i2c, &aw88261_remap_config);
+"""
+replace_once(AW88261, OLD_AW_PROBE, NEW_AW_PROBE, "aw88261.c reset gpio pulse before regmap init")
 
 print("[fix_avr] all Stage 1+2+3+4+5+6 fixes applied successfully")
