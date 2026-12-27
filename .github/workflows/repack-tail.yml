@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag37: dmesg head lines)"
+      - name: "Repack tail.erofs (diag38: kernel log from journal)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -40,14 +40,20 @@ jobs:
 
           cat > "tail-stage/$REL/libexec/avr-diag.sh" << 'EOF'
           #!/bin/sh
-          sleep 25
-          dmesg > /tmp/dm37.txt 2>&1
+          sleep 20
+          journalctl -k --no-pager -o short 2>&1 > /tmp/k38.txt
           {
-            echo "WARN=$(grep -c 'WARNING:' /tmp/dm37.txt) INT=$(grep -c 'Internal error' /tmp/dm37.txt) OOPS=$(grep -c 'Oops' /tmp/dm37.txt) BUG=$(grep -c 'kernel BUG' /tmp/dm37.txt)"
-            echo "LINES=$(wc -l < /tmp/dm37.txt)"
-            sed -n '1,16p' /tmp/dm37.txt
-          } > /tmp/d37a.txt
-          sed -n '17,34p' /tmp/dm37.txt > /tmp/d37b.txt
+            echo "KLINES=$(wc -l < /tmp/k38.txt)"
+            grep -n -E 'WARNING:|Internal error|Unable to handle|Oops|kernel BUG|wsa_macro_probe' /tmp/k38.txt | head -n 10 | cut -c1-80
+          } > /tmp/d38a.txt
+          k=$(grep -n -E 'WARNING:|Internal error|Unable to handle|Oops|kernel BUG' /tmp/k38.txt | head -n 1 | cut -d: -f1)
+          if [ -n "$k" ]; then
+            s=$((k-2)); [ "$s" -lt 1 ] && s=1
+            sed -n "${s},$((k+18))p" /tmp/k38.txt > /tmp/d38b.txt
+          else
+            echo "no WARNING/Internal error marker in journal -k" > /tmp/d38b.txt
+            tail -n 15 /tmp/k38.txt >> /tmp/d38b.txt
+          fi
           sleep 2
           systemctl stop denial.service getty@tty1.service 2>/dev/null || true
           pkill -TERM deniald boot-animation 2>/dev/null || true
@@ -55,7 +61,7 @@ jobs:
           for v in /sys/class/vtconsole/vtcon*; do
             echo 1 > "$v/bind" 2>/dev/null || true
           done
-          for f in /tmp/d37a.txt /tmp/d37b.txt; do
+          for f in /tmp/d38a.txt /tmp/d38b.txt; do
             {
               printf '\033[2J\033[H'
               cut -c1-84 "$f"
