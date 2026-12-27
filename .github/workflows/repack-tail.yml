@@ -31,21 +31,20 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (fix5: inline pre-step probe + early symlinks)"
+      - name: "Repack tail.erofs (diag6: rmtfs sandbox props + dd outside service)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
           REL=$(ls tail-stage | head -n 1)
           echo "Release dir: $REL"
 
-          # 1. rmtfs drop-in: inline pre-step (modules dir not mounted yet at ~3s, so no libexec script)
+          # keep the early symlink drop-in (harmless, third-party links already verified)
           mkdir -p "tail-stage/$REL/systemd/system/rmtfs.service.d"
           cat > "tail-stage/$REL/systemd/system/rmtfs.service.d/10-avr-early-efs.conf" << 'EOF'
           [Service]
-          ExecStartPre=/bin/sh -c 'read up rest < /proc/uptime; echo "avr-probe: up=$up date=$(date +%T)"; ls -l /dev/disk/by-partlabel/modemst1 /dev/disk/by-partlabel/modemst2 2>&1; ls -l /dev/sdf6 /dev/sdf7 2>&1; dd if=/dev/disk/by-partlabel/modemst1 of=/dev/null bs=512 count=1 2>&1 | tail -n 1; mkdir -p /dev/disk/by-partlabel; k=0; for d in /sys/class/block/*; do n=$(sed -n s/^PARTNAME=//p $d/uevent 2>/dev/null); if [ -n "$n" ]; then ln -sf ../../$(basename $d) /dev/disk/by-partlabel/$n; k=$((k+1)); fi; done; echo "avr-probe: linked=$k"; ls -l /dev/disk/by-partlabel/modemst1 2>&1; true'
+          ExecStartPre=/bin/sh -c 'mkdir -p /dev/disk/by-partlabel; k=0; for d in /sys/class/block/*; do n=$(sed -n s/^PARTNAME=//p $d/uevent 2>/dev/null); if [ -n "$n" ]; then ln -sf ../../$(basename $d) /dev/disk/by-partlabel/$n; k=$((k+1)); fi; done; true'
           EOF
 
-          # 2. diag: show service-side probe lines + modem state
           cat > "tail-stage/$REL/libexec/avr-diag.sh" << 'EOF'
           #!/bin/sh
           sleep 20
@@ -57,14 +56,18 @@ jobs:
           done
           {
             printf '\033[2J\033[H'
-            echo "=== DIAG5: EFS PROBE (rmtfs sees) ==="
-            echo "uptime=$(cut -d" " -f1 /proc/uptime) date=$(date +%T)"
-            echo "--- journal -b rmtfs ---"
-            timeout 5 journalctl -b -u rmtfs --no-pager 2>&1 | tail -n 16
+            echo "=== DIAG6a: rmtfs sandbox props ==="
+            systemctl show rmtfs -p DevicePolicy -p DeviceAllow -p PrivateDevices -p ProtectSystem -p ProtectHome -p ProtectKernelTunables -p RestrictFileSystems -p RestrictAddressFamilies -p ReadOnlyPaths -p ReadWritePaths -p CapabilityBoundingSet 2>&1
+            echo "--- dd outside service (diag context) ---"
+            dd if=/dev/disk/by-partlabel/modemst1 of=/dev/null bs=512 count=1 2>&1 | tail -n 2
             echo "--- remoteproc ---"
             for r in /sys/class/remoteproc/remoteproc*; do echo "$(basename $r): $(cat $r/name 2>/dev/null) $(cat $r/state 2>/dev/null)"; done
-            echo "--- dmesg modem/efs ---"
-            dmesg | grep -iE "remoteproc|modem|efs|ipa" | tail -n 12 | cut -c1-88
+          } > /dev/tty1 2>&1
+          sleep 14
+          {
+            printf '\033[2J\033[H'
+            echo "=== DIAG6b: systemctl cat rmtfs ==="
+            systemctl cat rmtfs.service 2>&1 | head -n 45
           } > /dev/tty1 2>&1
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
