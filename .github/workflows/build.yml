@@ -212,8 +212,14 @@ jobs:
             fi
             if [ -f /etc/pacman.d/droidloom.conf ] && ! grep -q ghfast.top /etc/pacman.d/droidloom.conf; then
               cp -a /etc/pacman.d/droidloom.conf /etc/pacman.d/droidloom.conf.avr-orig
-              sed -i 's#^CacheServer = https://github.com/#CacheServer = https://ghfast.top/https://github.com/#' /etc/pacman.d/droidloom.conf
-              echo "droidloom.conf: CacheServer -> ghfast proxy"
+              {
+                echo "[droidloom]"
+                echo "SigLevel = Never"
+                echo "Server = https://denialwm.github.io/droidloom/aarch64"
+                echo "Server = https://ghfast.top/https://github.com/denialwm/droidloom/releases/download/packages"
+                echo "CacheServer = https://ghfast.top/https://github.com/denialwm/droidloom/releases/download/packages"
+              } > /etc/pacman.d/droidloom.conf
+              echo "droidloom.conf: rewritten (ghfast proxy as fallback Server)"
             fi
             if [ -f /var/lib/pacman/db.lck ] && ! pgrep -x pacman >/dev/null 2>&1; then
               rm -f /var/lib/pacman/db.lck
