@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag31: audio deferred probes)"
+      - name: "Repack tail.erofs (diag32: why no sound card)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -42,25 +42,28 @@ jobs:
           #!/bin/sh
           sleep 25
           {
-            echo "=== DIAG31a: deferred devices ==="
-            cat /sys/kernel/debug/devices_deferred 2>&1 | head -n 26 | cut -c1-84
-            echo "--- wcd/wsa modules ---"
-            lsmod 2>/dev/null | grep -iE 'wcd|wsa|codec' | head -n 8
-          } > /tmp/diag31.txt 2>&1
+            echo "=== DIAG32a: sound/snd dmesg ==="
+            dmesg | grep -iE 'sound|snd|asoc|sndcard|card' | grep -v servicemanager | tail -n 30 | cut -c1-84
+          } > /tmp/diag32.txt 2>&1
           sleep 2
           {
-            echo "=== DIAG31b: audio probe dmesg ==="
-            dmesg | grep -v servicemanager | grep -iE 'wcd939|wsa884|soundwire|swr|lpass|q6apm|q6prm|asoc|snd_soc|sc8280xp|gpr|apr|protection|pdr|adsp' | tail -n 28 | cut -c1-84
-          } >> /tmp/diag31.txt 2>&1
+            echo "=== DIAG32b: platform devices ==="
+            ls /sys/bus/platform/devices 2>/dev/null | grep -iE 'sound|snd|codec|wcd|wsa|swr|lpass|q6|gpr|apr' | head -n 18
+            echo "--- drivers ---"
+            ls /sys/bus/platform/drivers 2>/dev/null | grep -iE 'sound|snd|asoc|q6|gpr|apr|lpass' | head -n 14
+            echo "--- sound dev driver ---"
+            readlink /sys/bus/platform/devices/sound/driver 2>&1 | xargs -r basename
+          } >> /tmp/diag32.txt 2>&1
           sleep 2
           {
-            echo "=== DIAG31c: codec nodes ==="
-            for d in /sys/bus/soundwire/devices/*; do echo "$(basename $d): $(cat $d/driver 2>/dev/null | xargs -r basename)" ; done | head -n 10
-            echo "--- snd bus ---"
-            ls /sys/bus/platform/drivers 2>/dev/null | grep -iE 'snd|sound|swr|wcd|wsa|q6|gpr|apr' | head -n 12
-            echo "--- modalias ---"
-            cat /sys/kernel/debug/sound* 2>&1 | head -n 6
-          } >> /tmp/diag31.txt 2>&1
+            echo "=== DIAG32c: codec bind ==="
+            for d in /sys/bus/soundwire/devices/*; do echo "$(basename $d) => $(readlink $d/driver 2>&1 | xargs -r basename)"; done | head -n 8
+            echo "--- asound ---"
+            ls /proc/asound 2>&1 | head -n 8
+            cat /proc/asound/cards 2>&1 | head -n 6
+            echo "--- gpr device ---"
+            ls /sys/bus/platform/devices 2>/dev/null | grep -iE 'gpr|apr|6800000' | head -n 10
+          } >> /tmp/diag32.txt 2>&1
           sleep 2
           systemctl stop denial.service getty@tty1.service 2>/dev/null || true
           pkill -TERM deniald boot-animation 2>/dev/null || true
@@ -70,17 +73,17 @@ jobs:
           done
           {
             printf '\033[2J\033[H'
-            sed -n '1,20p' /tmp/diag31.txt | cut -c1-84
+            sed -n '1,22p' /tmp/diag32.txt | cut -c1-84
           } > /dev/tty1 2>&1
           sleep 14
           {
             printf '\033[2J\033[H'
-            sed -n '21,50p' /tmp/diag31.txt | cut -c1-84
+            sed -n '23,50p' /tmp/diag32.txt | cut -c1-84
           } > /dev/tty1 2>&1
           sleep 14
           {
             printf '\033[2J\033[H'
-            sed -n '51,80p' /tmp/diag31.txt | cut -c1-84
+            sed -n '51,80p' /tmp/diag32.txt | cut -c1-84
           } > /dev/tty1 2>&1
           EOF
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
