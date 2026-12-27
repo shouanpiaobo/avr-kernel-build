@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag39: AW88261 + MI2S sound check)"
+      - name: "Repack tail.erofs (diag40: aw88261 + sound card)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -41,17 +41,16 @@ jobs:
           cat > "tail-stage/$REL/libexec/avr-diag.sh" << 'EOF'
           #!/bin/sh
           sleep 20
-          journalctl -k --no-pager -o short > /tmp/k39.txt 2>&1
-          grep -n -iE 'aw88261|awinic|wsa_macro|wcd939|snd|asoc|sound|MI2S' /tmp/k39.txt | tail -n 26 > /tmp/d39a.txt
+          journalctl -k --no-pager -o short > /tmp/k40.txt 2>&1
+          grep -n -iE 'aw88261|awinic|snd_sc8280xp|sc8280xp|sound|asoc|i2c.*geni|geni.*i2c|mi2s' /tmp/k40.txt | tail -n 24 > /tmp/d40a.txt
           {
             echo "cards:"
             cat /proc/asound/cards 2>&1 | head -n 8
             echo "--- i2c ---"
-            ls /sys/bus/i2c/devices 2>/dev/null | head -n 14
-            echo "--- stockfw ---"
-            ls /run/stock-firmware 2>/dev/null | head -n 8
-            ls /run/stock-firmware/vendor/firmware 2>/dev/null | grep -i 'aw\|882' | head -n 8
-          } > /tmp/d39b.txt
+            ls /sys/bus/i2c/devices 2>&1 | head -n 16
+            echo "--- sound dev ---"
+            ls /sys/bus/platform/devices 2>/dev/null | grep -iE 'sound|aw88|i2c' | head -n 12
+          } > /tmp/d40b.txt
           sleep 2
           systemctl stop denial.service getty@tty1.service 2>/dev/null || true
           pkill -TERM deniald boot-animation 2>/dev/null || true
@@ -59,7 +58,7 @@ jobs:
           for v in /sys/class/vtconsole/vtcon*; do
             echo 1 > "$v/bind" 2>/dev/null || true
           done
-          for f in /tmp/d39a.txt /tmp/d39b.txt; do
+          for f in /tmp/d40a.txt /tmp/d40b.txt; do
             {
               printf '\033[2J\033[H'
               cut -c1-84 "$f"
