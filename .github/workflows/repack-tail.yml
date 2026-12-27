@@ -31,7 +31,7 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" -n avr-kernel -D dl
           ls -lh dl/tail.erofs
 
-      - name: "Repack tail.erofs (diag35: wsa_macro fault header)"
+      - name: "Repack tail.erofs (diag36: fault header by marker)"
         run: |
           fsck.erofs --extract=tail-stage dl/tail.erofs
           chmod -R u+w tail-stage
@@ -41,16 +41,13 @@ jobs:
           cat > "tail-stage/$REL/libexec/avr-diag.sh" << 'EOF'
           #!/bin/sh
           sleep 25
-          dmesg > /tmp/dm35.txt 2>&1
-          n=$(grep -n 'wsa_macro_probe' /tmp/dm35.txt | head -n 1 | cut -d: -f1)
-          if [ -z "$n" ]; then
-            tail -n 20 /tmp/dm35.txt > /tmp/d35a.txt
-            tail -n 20 /tmp/dm35.txt > /tmp/d35b.txt
-          else
-            s=$((n-16)); [ "$s" -lt 1 ] && s=1
-            sed -n "${s},$((n-2))p" /tmp/dm35.txt > /tmp/d35a.txt
-            sed -n "$((n-1)),$((n+7))p" /tmp/dm35.txt > /tmp/d35b.txt
-          fi
+          dmesg > /tmp/dm36.txt 2>&1
+          grep -n -E 'WARNING:|Unable to handle|Internal error|BUG:|Oops|Call trace:|denied|not permitted' /tmp/dm36.txt | head -n 10 > /tmp/d36h.txt
+          k=$(grep -n -E 'WARNING:|Unable to handle|Internal error|BUG:|Oops' /tmp/dm36.txt | head -n 1 | cut -d: -f1)
+          [ -z "$k" ] && k=$(grep -n 'Call trace:' /tmp/dm36.txt | head -n 1 | cut -d: -f1)
+          [ -z "$k" ] && k=1
+          s=$((k-3)); [ "$s" -lt 1 ] && s=1
+          sed -n "${s},$((k+16))p" /tmp/dm36.txt > /tmp/d36a.txt
           sleep 2
           systemctl stop denial.service getty@tty1.service 2>/dev/null || true
           pkill -TERM deniald boot-animation 2>/dev/null || true
@@ -58,7 +55,7 @@ jobs:
           for v in /sys/class/vtconsole/vtcon*; do
             echo 1 > "$v/bind" 2>/dev/null || true
           done
-          for f in /tmp/d35a.txt /tmp/d35b.txt; do
+          for f in /tmp/d36h.txt /tmp/d36a.txt; do
             {
               printf '\033[2J\033[H'
               cut -c1-84 "$f"
