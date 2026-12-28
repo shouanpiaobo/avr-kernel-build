@@ -963,6 +963,23 @@
     "action": "hijack-dns"
    },
    {
+    "domain_suffix": [
+     "google.com",
+     "googleapis.com",
+     "gstatic.com",
+     "googleusercontent.com",
+     "ggpht.com",
+     "googlevideo.com",
+     "youtube.com",
+     "goo.gl",
+     "g.co",
+     "googleapis.cn",
+     "gvt1.com",
+     "gvt2.com"
+    ],
+    "outbound": "auto"
+   },
+   {
     "rule_set": [
      "geoip-cn",
      "geosite-cn"
