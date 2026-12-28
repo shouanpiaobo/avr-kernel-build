@@ -963,7 +963,8 @@
     "protocol": "dns",
     "action": "hijack-dns"
    }
-  ]
+  ],
+  "default_interface": "rmnet_data0"
  },
  "dns": {
   "servers": [
