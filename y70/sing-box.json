@@ -1,0 +1,226 @@
+{
+ "log": {
+  "level": "warn"
+ },
+ "inbounds": [
+  {
+   "type": "tun",
+   "tag": "tun-in",
+   "interface_name": "tun0",
+   "address": [
+    "172.19.0.1/30"
+   ],
+   "auto_route": true,
+   "mtu": 1500
+  }
+ ],
+ "outbounds": [
+  {
+   "type": "vless",
+   "tag": "n1",
+   "server": "104.18.109.147",
+   "server_port": 2052,
+   "uuid": "c29d39bd-92a4-45db-bb61-56013998617c",
+   "transport": {
+    "type": "ws",
+    "path": "/Telegram-XV2ry2?ed=2048",
+    "headers": {
+     "Host": "www.speedtest.net.www.1google.com.bing.com.visa.com.tls.xv98.ip-ddns.com"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "n2",
+   "server": "2.27.130.64",
+   "server_port": 443,
+   "uuid": "2a33b816-991a-4a10-8dd4-d570758dc484"
+  },
+  {
+   "type": "vless",
+   "tag": "n3",
+   "server": "104.26.13.31",
+   "server_port": 8080,
+   "uuid": "3e06b1db-2efb-446e-ba2d-68850dfd2f9d",
+   "transport": {
+    "type": "ws",
+    "path": "/",
+    "headers": {
+     "Host": "bdfba-cool-tree-b580.v8fz4kbv.workers.dev"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "n4",
+   "server": "cu.877774.xyz",
+   "server_port": 443,
+   "uuid": "54a84681-99f5-4cff-b42a-832746b0877d",
+   "tls": {
+    "enabled": true,
+    "insecure": true,
+    "server_name": "xx.jimobenpao.com",
+    "alpn": [
+     "http/1.1"
+    ],
+    "utls": {
+     "enabled": true,
+     "fingerprint": "chrome"
+    }
+   },
+   "transport": {
+    "type": "ws",
+    "path": "/",
+    "headers": {
+     "Host": "xx.jimobenpao.com"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "n5",
+   "server": "172.64.150.17",
+   "server_port": 443,
+   "uuid": "54a84681-99f5-4cff-b42a-832746b0877d",
+   "tls": {
+    "enabled": true,
+    "insecure": true,
+    "server_name": "xx.jimobenpao.com",
+    "alpn": [
+     "http/1.1"
+    ],
+    "utls": {
+     "enabled": true,
+     "fingerprint": "chrome"
+    }
+   },
+   "transport": {
+    "type": "ws",
+    "path": "/",
+    "headers": {
+     "Host": "xx.jimobenpao.com"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "n6",
+   "server": "172.66.0.172",
+   "server_port": 443,
+   "uuid": "54a84681-99f5-4cff-b42a-832746b0877d",
+   "tls": {
+    "enabled": true,
+    "insecure": true,
+    "server_name": "xx.jimobenpao.com",
+    "alpn": [
+     "http/1.1"
+    ],
+    "utls": {
+     "enabled": true,
+     "fingerprint": "chrome"
+    }
+   },
+   "transport": {
+    "type": "ws",
+    "path": "/",
+    "headers": {
+     "Host": "xx.jimobenpao.com"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "n7",
+   "server": "icook.hk",
+   "server_port": 443,
+   "uuid": "54a84681-99f5-4cff-b42a-832746b0877d",
+   "tls": {
+    "enabled": true,
+    "insecure": true,
+    "server_name": "xx.jimobenpao.com",
+    "alpn": [
+     "http/1.1"
+    ],
+    "utls": {
+     "enabled": true,
+     "fingerprint": "chrome"
+    }
+   },
+   "transport": {
+    "type": "ws",
+    "path": "/",
+    "headers": {
+     "Host": "xx.jimobenpao.com"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "n8",
+   "server": "www.garmin.com",
+   "server_port": 443,
+   "uuid": "54a84681-99f5-4cff-b42a-832746b0877d",
+   "tls": {
+    "enabled": true,
+    "insecure": true,
+    "server_name": "xx.jimobenpao.com",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "chrome"
+    }
+   },
+   "transport": {
+    "type": "ws",
+    "path": "/",
+    "headers": {
+     "Host": "xx.jimobenpao.com"
+    }
+   }
+  },
+  {
+   "type": "urltest",
+   "tag": "auto",
+   "outbounds": [
+    "n1",
+    "n2",
+    "n3",
+    "n4",
+    "n5",
+    "n6",
+    "n7",
+    "n8"
+   ],
+   "url": "https://www.gstatic.com/generate_204",
+   "interval": "10m",
+   "tolerance": 50
+  },
+  {
+   "type": "direct",
+   "tag": "direct"
+  }
+ ],
+ "route": {
+  "auto_detect_interface": true,
+  "final": "auto",
+  "rules": [
+   {
+    "action": "sniff"
+   },
+   {
+    "protocol": "dns",
+    "action": "hijack-dns"
+   }
+  ]
+ },
+ "dns": {
+  "servers": [
+   {
+    "type": "udp",
+    "tag": "dns",
+    "server": "223.5.5.5",
+    "detour": "direct"
+   }
+  ],
+  "final": "dns"
+ }
+}
