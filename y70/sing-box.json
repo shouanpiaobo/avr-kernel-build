@@ -16,216 +16,484 @@
  ],
  "outbounds": [
   {
-   "type": "vmess",
-   "tag": "v1",
-   "server": "104.16.40.11",
-   "server_port": 2082,
-   "uuid": "37d8c992-6170-40e9-89dd-e9a2647223f8",
-   "alter_id": 0,
-   "security": "auto",
-   "transport": {
-    "type": "ws",
-    "path": "/ws?ed=2048"
-   }
-  },
-  {
-   "type": "vmess",
-   "tag": "v2",
-   "server": "104.19.44.223",
-   "server_port": 80,
-   "uuid": "1cfaad16-d2ba-4c49-af07-d7b9f11f43d0",
-   "alter_id": 0,
-   "security": "auto",
-   "transport": {
-    "type": "ws",
-    "path": "/xn--mes53ddysu0o3gl"
-   }
-  },
-  {
-   "type": "vmess",
-   "tag": "v3",
-   "server": "104.16.43.214",
-   "server_port": 2082,
-   "uuid": "753443e5-052c-4476-9cfa-3f434ff2f986",
-   "alter_id": 0,
-   "security": "auto",
-   "transport": {
-    "type": "ws",
-    "path": "/ws?ed=2048"
-   }
-  },
-  {
-   "type": "vmess",
-   "tag": "v4",
-   "server": "104.16.39.252",
-   "server_port": 2082,
-   "uuid": "f1c67059-9b50-4866-bc0c-a7288c1b920a",
-   "alter_id": 0,
-   "security": "auto",
-   "transport": {
-    "type": "ws",
-    "path": "/ws?ed=2048"
-   }
-  },
-  {
-   "type": "vmess",
-   "tag": "v5",
-   "server": "104.19.44.198",
-   "server_port": 80,
-   "uuid": "1cfaad16-d2ba-4c49-af07-d7b9f11f43d0",
-   "alter_id": 0,
-   "security": "auto",
-   "transport": {
-    "type": "ws",
-    "path": "/xn--mes53ddysu0o3gl"
-   }
-  },
-  {
-   "type": "trojan",
-   "tag": "v6",
-   "server": "172.67.148.211",
-   "server_port": 2083,
-   "password": "5041df4c-b3ae-481d-adf9-79b39f4810f2",
-   "tls": {
-    "enabled": true,
-    "insecure": true,
-    "server_name": "taqboostan.zagros.top"
-   }
-  },
-  {
-   "type": "vmess",
-   "tag": "v7",
-   "server": "104.19.45.235",
-   "server_port": 2095,
-   "uuid": "7a737f41-b792-4260-94ff-3d864da67b80",
-   "alter_id": 0,
-   "security": "auto",
-   "transport": {
-    "type": "ws",
-    "path": "/"
-   }
-  },
-  {
-   "type": "vmess",
-   "tag": "v8",
-   "server": "zula.ir",
-   "server_port": 443,
-   "uuid": "f7a343dc-a5c2-4794-8697-0ad318e63ebe",
-   "alter_id": 0,
-   "security": "auto",
-   "tls": {
-    "enabled": true,
-    "insecure": true
-   },
-   "transport": {
-    "type": "ws",
-    "path": "/vmess"
-   }
-  },
-  {
-   "type": "vmess",
-   "tag": "v9",
-   "server": "hms082.gwdef.sbs",
-   "server_port": 443,
-   "uuid": "bc864078-dcf3-4bf4-8dbf-ca9f200b56be",
-   "alter_id": 0,
-   "security": "auto",
-   "tls": {
-    "enabled": true,
-    "insecure": true
-   },
-   "transport": {
-    "type": "ws",
-    "path": "/linkws"
-   }
-  },
-  {
-   "type": "vmess",
-   "tag": "v10",
-   "server": "104.16.127.195",
-   "server_port": 2052,
-   "uuid": "d0a3e08a-d26f-45bd-ba3c-6387f9182633",
-   "alter_id": 0,
-   "security": "auto",
-   "transport": {
-    "type": "ws",
-    "path": "/video/c9efxRCi"
-   }
-  },
-  {
-   "type": "vmess",
-   "tag": "v11",
-   "server": "fr-a.yuji2022.eu.org",
-   "server_port": 8880,
-   "uuid": "4b5e4565-322f-4223-a891-78a84f189726",
-   "alter_id": 0,
-   "security": "auto",
-   "transport": {
-    "type": "ws",
-    "path": "/9sTFt5L554kPVWmuJ2k8baS4bEY83PZ66xb4twoBBtsiMPK2b"
-   }
-  },
-  {
-   "type": "vmess",
-   "tag": "v12",
-   "server": "104.19.40.158",
-   "server_port": 8880,
-   "uuid": "57e0cb4d-eae5-48ec-8091-149dc2b309e0",
-   "alter_id": 0,
-   "security": "auto",
-   "transport": {
-    "type": "ws",
-    "path": "/d/65dd503.TG.WangCai2.WangCai_8:107690"
-   }
-  },
-  {
    "type": "vless",
-   "tag": "e1",
-   "server": "104.18.109.147",
-   "server_port": 2052,
-   "uuid": "c29d39bd-92a4-45db-bb61-56013998617c",
-   "transport": {
-    "type": "ws",
-    "path": "/Telegram-XV2ry2?ed=2048",
-    "headers": {
-     "Host": "www.speedtest.net.www.1google.com.bing.com.visa.com.tls.xv98.ip-ddns.com"
+   "tag": "w1",
+   "server": "3bd9.55dca.e048.f1-fef1f.yfjcs.com",
+   "server_port": 443,
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "flow": "xtls-rprx-vision",
+   "tls": {
+    "enabled": true,
+    "server_name": "osxapps.itunes.apple.com",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "ios"
+    },
+    "reality": {
+     "enabled": true,
+     "public_key": "UYArd1Y4G7f_fUZ7fsv35Mr5KXPGdgPT-BjrGR_EtnI",
+     "short_id": "1b95f5d0"
     }
    }
   },
   {
    "type": "vless",
-   "tag": "e2",
-   "server": "2.27.130.64",
+   "tag": "w2",
+   "server": "3bd9.55dca.e048.f2-fef1f.yfjcs.com",
    "server_port": 443,
-   "uuid": "2a33b816-991a-4a10-8dd4-d570758dc484"
-  },
-  {
-   "type": "vless",
-   "tag": "e3",
-   "server": "104.26.13.31",
-   "server_port": 8080,
-   "uuid": "3e06b1db-2efb-446e-ba2d-68850dfd2f9d",
-   "transport": {
-    "type": "ws",
-    "path": "/",
-    "headers": {
-     "Host": "bdfba-cool-tree-b580.v8fz4kbv.workers.dev"
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "flow": "xtls-rprx-vision",
+   "tls": {
+    "enabled": true,
+    "server_name": "osxapps.itunes.apple.com",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "safari"
+    },
+    "reality": {
+     "enabled": true,
+     "public_key": "JD6hI2NilSLgrEFUZro0Q7C3uwhmKZcCFlhKLcOkaVE",
+     "short_id": "67e0e4a0"
     }
    }
   },
   {
    "type": "vless",
-   "tag": "e4",
-   "server": "cu.877774.xyz",
+   "tag": "w3",
+   "server": "3bd9.55dca.e048.f3-fef1f.yfjcs.com",
    "server_port": 443,
-   "uuid": "54a84681-99f5-4cff-b42a-832746b0877d",
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "flow": "xtls-rprx-vision",
    "tls": {
     "enabled": true,
-    "insecure": true,
-    "server_name": "xx.jimobenpao.com",
-    "alpn": [
-     "http/1.1"
-    ],
+    "server_name": "osxapps.itunes.apple.com",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "safari"
+    },
+    "reality": {
+     "enabled": true,
+     "public_key": "1LAGrp78VBVCg3Xav6If2G75jhRXo8JtSPNQg2dd3Eo",
+     "short_id": "9cd2c631"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "w4",
+   "server": "3bd9.55dca.e048.f4-fef1f.yfjcs.com",
+   "server_port": 443,
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "flow": "xtls-rprx-vision",
+   "tls": {
+    "enabled": true,
+    "server_name": "iosapps.itunes.apple.com",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "ios"
+    },
+    "reality": {
+     "enabled": true,
+     "public_key": "jzqG76dtS-ig2xreh3702G1EmRCOuwPTMBce7SVloWc",
+     "short_id": "5091f813"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "w5",
+   "server": "3bd9.55dca.e048.f7-fef1f.yfjcs.com",
+   "server_port": 443,
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "flow": "xtls-rprx-vision",
+   "tls": {
+    "enabled": true,
+    "server_name": "osxapps.itunes.apple.com",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "safari"
+    },
+    "reality": {
+     "enabled": true,
+     "public_key": "OpOPkgvdODyl87_5Yd4gJlaSD1Bc10TVjLlzKNHx40k",
+     "short_id": "5ab35065"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "w6",
+   "server": "3bd9.55dca.e048.f8-fef1f.yfjcs.com",
+   "server_port": 443,
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "flow": "xtls-rprx-vision",
+   "tls": {
+    "enabled": true,
+    "server_name": "updates.cdn-apple.com",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "ios"
+    },
+    "reality": {
+     "enabled": true,
+     "public_key": "K__3V3Dlyo_xZfpM9Gxf2wjxuTfHyrBEH1F4WPbEN2E",
+     "short_id": "b0945534"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "w7",
+   "server": "3bd9.55dca.e048.f9-fef1f.yfjcs.com",
+   "server_port": 443,
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "flow": "xtls-rprx-vision",
+   "tls": {
+    "enabled": true,
+    "server_name": "fastcdn.hoyoverse.com",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "ios"
+    },
+    "reality": {
+     "enabled": true,
+     "public_key": "4N0aQeuhiXR9X0f60sGOFE8espwUuIL7bK60WEV69BE",
+     "short_id": "0ca7549d"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "w8",
+   "server": "3bd9.55dba.e048.f65-fef1f.yfjcs.com",
+   "server_port": 443,
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "flow": "xtls-rprx-vision",
+   "tls": {
+    "enabled": true,
+    "server_name": "cdn-dynmedia-1.microsoft.com",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "ios"
+    },
+    "reality": {
+     "enabled": true,
+     "public_key": "N6xp9sw9ALhLxOtVRt_8PNI2e2q1vf0Ay6MaoP3l6Hw",
+     "short_id": "be823fa3"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "w9",
+   "server": "142.202.242.179",
+   "server_port": 443,
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "flow": "xtls-rprx-vision",
+   "tls": {
+    "enabled": true,
+    "server_name": "tv.apple.com",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "ios"
+    },
+    "reality": {
+     "enabled": true,
+     "public_key": "gkl6bqL44xulia53I8gd_BtiVRzU1rsIu4WeffywLBY",
+     "short_id": "78f5a5a5"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "w10",
+   "server": "142.202.242.195",
+   "server_port": 443,
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "flow": "xtls-rprx-vision",
+   "tls": {
+    "enabled": true,
+    "server_name": "tv.apple.com",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "safari"
+    },
+    "reality": {
+     "enabled": true,
+     "public_key": "cu2H4WP9LU3ZdD85MNr8w4jUS79Wx6YVUxVeRGVBQyc",
+     "short_id": "be05a235"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "w11",
+   "server": "142.202.242.171",
+   "server_port": 443,
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "flow": "xtls-rprx-vision",
+   "tls": {
+    "enabled": true,
+    "server_name": "tv.apple.com",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "ios"
+    },
+    "reality": {
+     "enabled": true,
+     "public_key": "BU86Bh8IfiMcQllCNU2sFi4z1GfpPOaTxCepPpNmgC4",
+     "short_id": "710e95ee"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "w12",
+   "server": "142.202.242.187",
+   "server_port": 443,
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "flow": "xtls-rprx-vision",
+   "tls": {
+    "enabled": true,
+    "server_name": "osxapps.itunes.apple.com",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "chrome"
+    },
+    "reality": {
+     "enabled": true,
+     "public_key": "QaA2vbwC7_p-CRamAVypNdaQPIRWDNci4FWVqqkeIk8",
+     "short_id": "78b573e8"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "w13",
+   "server": "142.202.242.203",
+   "server_port": 443,
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "flow": "xtls-rprx-vision",
+   "tls": {
+    "enabled": true,
+    "server_name": "osxapps.itunes.apple.com",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "chrome"
+    },
+    "reality": {
+     "enabled": true,
+     "public_key": "7PgL9ePC6U0xiWzXxt3Rm8c819IkJmkaRwzquuBsVX4",
+     "short_id": "3da1d566"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "w14",
+   "server": "134.195.101.76",
+   "server_port": 443,
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "flow": "xtls-rprx-vision",
+   "tls": {
+    "enabled": true,
+    "server_name": "cdn-dynmedia-1.microsoft.com",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "ios"
+    },
+    "reality": {
+     "enabled": true,
+     "public_key": "BiwY7Que5N4TjVfseuMWWC2AO1U8G196O1fEFocOK0w",
+     "short_id": "8004932d"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "w15",
+   "server": "cf.yfjc.sbs",
+   "server_port": 443,
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "tls": {
+    "enabled": true,
+    "server_name": "yfjc-hk1.777036.xyz",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "safari"
+    }
+   },
+   "transport": {
+    "type": "ws",
+    "path": "/yfjc/hk",
+    "headers": {
+     "Host": "yfjc-hk1.777036.xyz"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "w16",
+   "server": "cf.yfjc.sbs",
+   "server_port": 443,
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "tls": {
+    "enabled": true,
+    "server_name": "yfjc-hk1.777036.xyz",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "ios"
+    }
+   },
+   "transport": {
+    "type": "ws",
+    "path": "/yfjc/hk",
+    "headers": {
+     "Host": "yfjc-hk1.777036.xyz"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "w17",
+   "server": "cf3.yfjc.sbs",
+   "server_port": 443,
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "tls": {
+    "enabled": true,
+    "server_name": "yfjc-us1.777026.xyz",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "safari"
+    }
+   },
+   "transport": {
+    "type": "ws",
+    "path": "/yfjc/us1",
+    "headers": {
+     "Host": "yfjc-us1.777026.xyz"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "w18",
+   "server": "cf3.yfjc.sbs",
+   "server_port": 443,
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "tls": {
+    "enabled": true,
+    "server_name": "yfjc-us2.777026.xyz",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "safari"
+    }
+   },
+   "transport": {
+    "type": "ws",
+    "path": "/yfjc/us2",
+    "headers": {
+     "Host": "yfjc-us2.777026.xyz"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "w19",
+   "server": "cf3.yfjc.sbs",
+   "server_port": 443,
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "tls": {
+    "enabled": true,
+    "server_name": "yfjc-us3.777026.xyz",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "ios"
+    }
+   },
+   "transport": {
+    "type": "ws",
+    "path": "/yfjc/us3",
+    "headers": {
+     "Host": "yfjc-us3.777026.xyz"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "w20",
+   "server": "cf3.yfjc.sbs",
+   "server_port": 443,
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "tls": {
+    "enabled": true,
+    "server_name": "yfjc-us4.777026.xyz",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "ios"
+    }
+   },
+   "transport": {
+    "type": "ws",
+    "path": "/yfjc/us4",
+    "headers": {
+     "Host": "yfjc-us4.777026.xyz"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "w21",
+   "server": "cf3.yfjc.sbs",
+   "server_port": 443,
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "tls": {
+    "enabled": true,
+    "server_name": "yfjc-us5.777026.xyz",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "safari"
+    }
+   },
+   "transport": {
+    "type": "ws",
+    "path": "/yfjc/us5",
+    "headers": {
+     "Host": "yfjc-us5.777026.xyz"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "w22",
+   "server": "cf3.yfjc.sbs",
+   "server_port": 443,
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "tls": {
+    "enabled": true,
+    "server_name": "yfjc-us001.777036.xyz",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "ios"
+    }
+   },
+   "transport": {
+    "type": "ws",
+    "path": "/yfjc/us1",
+    "headers": {
+     "Host": "yfjc-us001.777036.xyz"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "w23",
+   "server": "cf.yfjc.sbs",
+   "server_port": 443,
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "tls": {
+    "enabled": true,
+    "server_name": "yfjc-jp1.777036.xyz",
     "utls": {
      "enabled": true,
      "fingerprint": "chrome"
@@ -233,25 +501,21 @@
    },
    "transport": {
     "type": "ws",
-    "path": "/",
+    "path": "/yfjc/jp",
     "headers": {
-     "Host": "xx.jimobenpao.com"
+     "Host": "yfjc-jp1.777036.xyz"
     }
    }
   },
   {
    "type": "vless",
-   "tag": "e5",
-   "server": "172.64.150.17",
+   "tag": "w24",
+   "server": "cf.yfjc.sbs",
    "server_port": 443,
-   "uuid": "54a84681-99f5-4cff-b42a-832746b0877d",
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
    "tls": {
     "enabled": true,
-    "insecure": true,
-    "server_name": "xx.jimobenpao.com",
-    "alpn": [
-     "http/1.1"
-    ],
+    "server_name": "yfjc-jp1.777036.xyz",
     "utls": {
      "enabled": true,
      "fingerprint": "chrome"
@@ -259,25 +523,21 @@
    },
    "transport": {
     "type": "ws",
-    "path": "/",
+    "path": "/yfjc/jp",
     "headers": {
-     "Host": "xx.jimobenpao.com"
+     "Host": "yfjc-jp1.777036.xyz"
     }
    }
   },
   {
    "type": "vless",
-   "tag": "e6",
-   "server": "172.66.0.172",
+   "tag": "w25",
+   "server": "cf.yfjc.sbs",
    "server_port": 443,
-   "uuid": "54a84681-99f5-4cff-b42a-832746b0877d",
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
    "tls": {
     "enabled": true,
-    "insecure": true,
-    "server_name": "xx.jimobenpao.com",
-    "alpn": [
-     "http/1.1"
-    ],
+    "server_name": "yfjc-jp2.777036.xyz",
     "utls": {
      "enabled": true,
      "fingerprint": "chrome"
@@ -285,25 +545,21 @@
    },
    "transport": {
     "type": "ws",
-    "path": "/",
+    "path": "/yfjc/jp",
     "headers": {
-     "Host": "xx.jimobenpao.com"
+     "Host": "yfjc-jp2.777036.xyz"
     }
    }
   },
   {
    "type": "vless",
-   "tag": "e7",
-   "server": "icook.hk",
+   "tag": "w26",
+   "server": "cf.yfjc.sbs",
    "server_port": 443,
-   "uuid": "54a84681-99f5-4cff-b42a-832746b0877d",
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
    "tls": {
     "enabled": true,
-    "insecure": true,
-    "server_name": "xx.jimobenpao.com",
-    "alpn": [
-     "http/1.1"
-    ],
+    "server_name": "yfjc-jp2.777036.xyz",
     "utls": {
      "enabled": true,
      "fingerprint": "chrome"
@@ -311,22 +567,43 @@
    },
    "transport": {
     "type": "ws",
-    "path": "/",
+    "path": "/yfjc/jp",
     "headers": {
-     "Host": "xx.jimobenpao.com"
+     "Host": "yfjc-jp2.777036.xyz"
     }
    }
   },
   {
    "type": "vless",
-   "tag": "e8",
-   "server": "www.garmin.com",
+   "tag": "w27",
+   "server": "cf.yfjc.sbs",
    "server_port": 443,
-   "uuid": "54a84681-99f5-4cff-b42a-832746b0877d",
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
    "tls": {
     "enabled": true,
-    "insecure": true,
-    "server_name": "xx.jimobenpao.com",
+    "server_name": "yfjc-jp2.777036.xyz",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "safari"
+    }
+   },
+   "transport": {
+    "type": "ws",
+    "path": "/yfjc/jp",
+    "headers": {
+     "Host": "yfjc-jp2.777036.xyz"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "w28",
+   "server": "cf2.yfjc.sbs",
+   "server_port": 443,
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "tls": {
+    "enabled": true,
+    "server_name": "yfjc-sg1.777036.xyz",
     "utls": {
      "enabled": true,
      "fingerprint": "chrome"
@@ -334,9 +611,31 @@
    },
    "transport": {
     "type": "ws",
-    "path": "/",
+    "path": "/yfjc/sg",
     "headers": {
-     "Host": "xx.jimobenpao.com"
+     "Host": "yfjc-sg1.777036.xyz"
+    }
+   }
+  },
+  {
+   "type": "vless",
+   "tag": "w29",
+   "server": "cf2.yfjc.sbs",
+   "server_port": 443,
+   "uuid": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "tls": {
+    "enabled": true,
+    "server_name": "yfjc-sg1.777036.xyz",
+    "utls": {
+     "enabled": true,
+     "fingerprint": "safari"
+    }
+   },
+   "transport": {
+    "type": "ws",
+    "path": "/yfjc/sg",
+    "headers": {
+     "Host": "yfjc-sg1.777036.xyz"
     }
    }
   },
@@ -344,26 +643,35 @@
    "type": "urltest",
    "tag": "auto",
    "outbounds": [
-    "v1",
-    "v2",
-    "v3",
-    "v4",
-    "v5",
-    "v6",
-    "v7",
-    "v8",
-    "v9",
-    "v10",
-    "v11",
-    "v12",
-    "e1",
-    "e2",
-    "e3",
-    "e4",
-    "e5",
-    "e6",
-    "e7",
-    "e8"
+    "w1",
+    "w2",
+    "w3",
+    "w4",
+    "w5",
+    "w6",
+    "w7",
+    "w8",
+    "w9",
+    "w10",
+    "w11",
+    "w12",
+    "w13",
+    "w14",
+    "w15",
+    "w16",
+    "w17",
+    "w18",
+    "w19",
+    "w20",
+    "w21",
+    "w22",
+    "w23",
+    "w24",
+    "w25",
+    "w26",
+    "w27",
+    "w28",
+    "w29"
    ],
    "url": "https://www.gstatic.com/generate_204",
    "interval": "3m",
