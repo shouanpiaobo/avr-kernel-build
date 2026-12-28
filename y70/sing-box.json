@@ -392,8 +392,7 @@
    {
     "type": "udp",
     "tag": "dns",
-    "server": "223.5.5.5",
-    "detour": "direct"
+    "server": "223.5.5.5"
    }
   ],
   "final": "dns"
