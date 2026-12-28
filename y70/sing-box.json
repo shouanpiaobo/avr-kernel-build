@@ -961,9 +961,32 @@
    {
     "protocol": "dns",
     "action": "hijack-dns"
+   },
+   {
+    "rule_set": [
+     "geoip-cn",
+     "geosite-cn"
+    ],
+    "outbound": "direct"
    }
   ],
-  "default_interface": "rmnet_data0"
+  "default_interface": "rmnet_data0",
+  "rule_set": [
+   {
+    "tag": "geoip-cn",
+    "type": "remote",
+    "format": "binary",
+    "url": "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-cn.srs",
+    "download_detour": "direct"
+   },
+   {
+    "tag": "geosite-cn",
+    "type": "remote",
+    "format": "binary",
+    "url": "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-cn.srs",
+    "download_detour": "direct"
+   }
+  ]
  },
  "dns": {
   "servers": [
