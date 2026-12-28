@@ -1001,16 +1001,31 @@
     "format": "binary",
     "path": "/etc/sing-box/geosite-cn.srs"
    }
-  ]
+  ],
+  "default_domain_resolver": {
+   "server": "local"
+  }
  },
  "dns": {
   "servers": [
    {
     "type": "udp",
-    "tag": "dns",
+    "tag": "local",
     "server": "223.5.5.5"
+   },
+   {
+    "type": "https",
+    "tag": "remote",
+    "server": "8.8.8.8",
+    "detour": "auto"
    }
   ],
-  "final": "dns"
+  "rules": [
+   {
+    "rule_set": "geosite-cn",
+    "server": "local"
+   }
+  ],
+  "final": "remote"
  }
 }
