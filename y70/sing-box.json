@@ -640,6 +640,261 @@
    }
   },
   {
+   "type": "hysteria2",
+   "tag": "y1",
+   "server": "203.10.98.189",
+   "server_port": 61000,
+   "password": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "tls": {
+    "enabled": true,
+    "server_name": "www.bing.com",
+    "certificate_public_key_sha256": [
+     "1d7995901a93bada6d17f10289441793e8ec54ee314d9f04f3a9d05daa622331"
+    ]
+   },
+   "server_ports": [
+    "61000:62000"
+   ]
+  },
+  {
+   "type": "hysteria2",
+   "tag": "y2",
+   "server": "203.10.98.189",
+   "server_port": 61000,
+   "password": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "tls": {
+    "enabled": true,
+    "server_name": "www.bing.com",
+    "certificate_public_key_sha256": [
+     "1d7995901a93bada6d17f10289441793e8ec54ee314d9f04f3a9d05daa622331"
+    ]
+   },
+   "server_ports": [
+    "61000:62000"
+   ]
+  },
+  {
+   "type": "hysteria2",
+   "tag": "y3",
+   "server": "203.10.98.189",
+   "server_port": 61000,
+   "password": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "tls": {
+    "enabled": true,
+    "server_name": "www.bing.com",
+    "certificate_public_key_sha256": [
+     "1d7995901a93bada6d17f10289441793e8ec54ee314d9f04f3a9d05daa622331"
+    ]
+   },
+   "server_ports": [
+    "61000:62000"
+   ]
+  },
+  {
+   "type": "hysteria2",
+   "tag": "y4",
+   "server": "203.10.98.189",
+   "server_port": 61000,
+   "password": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "tls": {
+    "enabled": true,
+    "server_name": "www.bing.com",
+    "certificate_public_key_sha256": [
+     "1d7995901a93bada6d17f10289441793e8ec54ee314d9f04f3a9d05daa622331"
+    ]
+   },
+   "server_ports": [
+    "61000:62000"
+   ]
+  },
+  {
+   "type": "hysteria2",
+   "tag": "y5",
+   "server": "142.202.242.180",
+   "server_port": 61000,
+   "password": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "tls": {
+    "enabled": true,
+    "server_name": "www.bing.com",
+    "certificate_public_key_sha256": [
+     "ebc87915442b30b5c343cce4fa7f8f7a997de714f1aa41e8ad8f83e1bfad5ff9"
+    ]
+   },
+   "server_ports": [
+    "61000:62000"
+   ]
+  },
+  {
+   "type": "hysteria2",
+   "tag": "y6",
+   "server": "142.202.242.196",
+   "server_port": 61000,
+   "password": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "tls": {
+    "enabled": true,
+    "server_name": "www.bing.com",
+    "certificate_public_key_sha256": [
+     "51d628b32ab432485d9f672d779a4d05daf352771c1ff38fab2970ca77f62f67"
+    ]
+   },
+   "server_ports": [
+    "61000:62000"
+   ]
+  },
+  {
+   "type": "hysteria2",
+   "tag": "y7",
+   "server": "142.202.242.172",
+   "server_port": 61000,
+   "password": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "tls": {
+    "enabled": true,
+    "server_name": "www.bing.com",
+    "certificate_public_key_sha256": [
+     "e9dc6fe1a6e5314159f78fe1c4da3495dc8d39e792c0d692a612da7fc4807262"
+    ]
+   },
+   "server_ports": [
+    "61000:62000"
+   ]
+  },
+  {
+   "type": "hysteria2",
+   "tag": "y8",
+   "server": "142.202.242.188",
+   "server_port": 61000,
+   "password": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "tls": {
+    "enabled": true,
+    "server_name": "www.bing.com",
+    "certificate_public_key_sha256": [
+     "25da54b2e8b5475e464d2b0f33d6b75b2ac663339446d42eee1b41b173b8b03d"
+    ]
+   },
+   "server_ports": [
+    "61000:62000"
+   ]
+  },
+  {
+   "type": "hysteria2",
+   "tag": "y9",
+   "server": "142.202.242.204",
+   "server_port": 61000,
+   "password": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "tls": {
+    "enabled": true,
+    "server_name": "www.bing.com",
+    "certificate_public_key_sha256": [
+     "25da54b2e8b5475e464d2b0f33d6b75b2ac663339446d42eee1b41b173b8b03d"
+    ]
+   },
+   "server_ports": [
+    "61000:62000"
+   ]
+  },
+  {
+   "type": "hysteria2",
+   "tag": "y10",
+   "server": "134.195.101.75",
+   "server_port": 61000,
+   "password": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "tls": {
+    "enabled": true,
+    "server_name": "www.bing.com",
+    "certificate_public_key_sha256": [
+     "be1733baf0e2db7a98689da3a2ff141c5075b9216a5c58cc9f5056e192eeb8c6"
+    ]
+   },
+   "server_ports": [
+    "61000:62000"
+   ]
+  },
+  {
+   "type": "hysteria2",
+   "tag": "y11",
+   "server": "160.202.167.53",
+   "server_port": 61000,
+   "password": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "tls": {
+    "enabled": true,
+    "server_name": "www.bing.com",
+    "certificate_public_key_sha256": [
+     "26ba37c47ee60b3c24781f1aa929c77e2a40294dde7800d9a785c48e861cfd72"
+    ]
+   },
+   "server_ports": [
+    "61000:62000"
+   ]
+  },
+  {
+   "type": "hysteria2",
+   "tag": "y12",
+   "server": "66.90.116.103",
+   "server_port": 50000,
+   "password": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "tls": {
+    "enabled": true,
+    "server_name": "www.bing.com",
+    "certificate_public_key_sha256": [
+     "f766ff8b412486b706865c6cbc3db24958b60748cefdb9d4e5a1799a75034b3d"
+    ]
+   },
+   "server_ports": [
+    "50000:55000"
+   ]
+  },
+  {
+   "type": "hysteria2",
+   "tag": "y13",
+   "server": "66.90.116.103",
+   "server_port": 50000,
+   "password": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "tls": {
+    "enabled": true,
+    "server_name": "www.bing.com",
+    "certificate_public_key_sha256": [
+     "f766ff8b412486b706865c6cbc3db24958b60748cefdb9d4e5a1799a75034b3d"
+    ]
+   },
+   "server_ports": [
+    "50000:55000"
+   ]
+  },
+  {
+   "type": "hysteria2",
+   "tag": "y14",
+   "server": "66.90.116.103",
+   "server_port": 50000,
+   "password": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "tls": {
+    "enabled": true,
+    "server_name": "www.bing.com",
+    "certificate_public_key_sha256": [
+     "f766ff8b412486b706865c6cbc3db24958b60748cefdb9d4e5a1799a75034b3d"
+    ]
+   },
+   "server_ports": [
+    "50000:55000"
+   ]
+  },
+  {
+   "type": "hysteria2",
+   "tag": "y15",
+   "server": "3bd9.55dca.eo48.f1-fef1f.yfjcs.com",
+   "server_port": 61000,
+   "password": "eebd1a1d-6900-4cb4-a28b-d71c46b8f220",
+   "tls": {
+    "enabled": true,
+    "server_name": "www.bing.com",
+    "certificate_public_key_sha256": [
+     "0707c0db7585d2adba12219674bf7df11107a655df8e5410c0300e4179a5b74b"
+    ]
+   },
+   "server_ports": [
+    "61000:62000"
+   ]
+  },
+  {
    "type": "urltest",
    "tag": "auto",
    "outbounds": [
@@ -671,7 +926,22 @@
     "w26",
     "w27",
     "w28",
-    "w29"
+    "w29",
+    "y1",
+    "y2",
+    "y3",
+    "y4",
+    "y5",
+    "y6",
+    "y7",
+    "y8",
+    "y9",
+    "y10",
+    "y11",
+    "y12",
+    "y13",
+    "y14",
+    "y15"
    ],
    "url": "https://www.gstatic.com/generate_204",
    "interval": "3m",
