@@ -4475,6 +4475,7 @@ static void goodix_thp_force_release_all(struct goodix_thp_core *core_data);
 #include "goodix_thp_fb.h\"""",
     "goodix_thp.c drop mmi/trace headers",
 )
+replace_once(THP_C, '#include "goodix_thp.h"\n', '#include "goodix_thp.h"\n#include <linux/version.h>\n', "goodix_thp.c add linux/version.h (LINUX_VERSION_CODE)")
 replace_once(
     THP_C,
     """static int goodix_thp_open(struct inode *inode, struct file *filp)
