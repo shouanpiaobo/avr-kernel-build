@@ -445,7 +445,6 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\tiovdd-supply = <&vreg_l4b_1p8>;
 \t\tgoodix,avdd-name = "avdd";
 \t\tavdd-supply = <&vreg_l14b_3p2>;
-\t\tgoodix,esd-enable;
 \t\tgoodix,cpu-affinity = <0xf0>;
 \t\tmmi,resolution_boost = <16>;
 
@@ -3596,7 +3595,7 @@ CONFIG_EROFS_FS_ZIP_DEFLATE=y
 CONFIG_EROFS_FS_ZIP_ZSTD=y
 CONFIG_SPI_QCOM_GENI=y
 CONFIG_TOUCHSCREEN_GOODIX_BERLIN_SPI=y
-CONFIG_TOUCHSCREEN_GOODIX_THP=y
+CONFIG_TOUCHSCREEN_GOODIX_THP=m
 CONFIG_DRM_MSM_KMS=y
 CONFIG_DRM_MSM_MDSS=y
 CONFIG_DRM_MSM_DPU=y
@@ -4450,6 +4449,38 @@ replace_once(
     "goodix_thp_spi.c C90 decl in suspend",
 )
 replace_once(THP_SPI_C, "                .bus = &spi_bus_type,\n", "", "goodix_thp_spi.c drop .bus")
+replace_once(
+    THP_SPI_C,
+    """static const struct of_device_id spi_matchs[] = {
+        {.compatible = "goodix_thp",},
+        {},
+};
+#endif
+
+static const struct spi_device_id spi_id_table[] = {
+        {GOODIX_THP_DRIVER_NAME, 0},
+        {},
+};""",
+    """static const struct of_device_id spi_matchs[] = {
+        {.compatible = "goodix_thp",},
+        {},
+};
+MODULE_DEVICE_TABLE(of, spi_matchs);
+#endif
+
+static const struct spi_device_id spi_id_table[] = {
+        {GOODIX_THP_DRIVER_NAME, 0},
+        {},
+};
+MODULE_DEVICE_TABLE(spi, spi_id_table);""",
+    "goodix_thp_spi.c export OF/SPI MODULE_DEVICE_TABLE for udev autoload",
+)
+replace_once(
+    THP_SPI_C,
+    "late_initcall(goodix_thp_spi_init);",
+    "module_init(goodix_thp_spi_init);",
+    "goodix_thp_spi.c use module_init",
+)
 
 # Patch goodix_thp.c
 replace_once(
@@ -4740,6 +4771,7 @@ static int goodix_thp_gpio_setup(struct goodix_thp_core *core_data)
         }
 
         gpiod_set_value_cansleep(ts_bdata->reset_gpiod, 1);
+        msleep(50);
         core_data->power_on = 1;
         return 0;
 
@@ -4965,19 +4997,10 @@ replace_once(
             affinity_initialized = true;
         }""",
     """        if (unlikely(!affinity_initialized)) {
-            unsigned long mask = core_data->ts_dev->board_data.cpu_mask;
-            int cpu_i;
-
-            sched_set_fifo(current);
-            cpumask_clear(&cpumask);
-            for_each_set_bit(cpu_i, &mask, min_t(int, nr_cpu_ids, 32))
-                if (cpu_possible(cpu_i))
-                    cpumask_set_cpu(cpu_i, &cpumask);
-            if (!cpumask_empty(&cpumask))
-                set_cpus_allowed_ptr(current, &cpumask);
+            (void)cpumask;
             affinity_initialized = true;
         }""",
-    "goodix_thp.c clean sched_set_fifo + cpumask",
+    "goodix_thp.c safe threaded IRQ without RT FIFO pinning",
 )
 replace_once(
     THP_C,
@@ -5265,15 +5288,15 @@ replace_once(
 #endif""",
     """#endif
         goodix_thp_fb_init(core_data);
-        if (drm_is_panel_follower(&core_data->sdev->dev)) {
-                core_data->panel_follower.funcs = &goodix_thp_pf_funcs;
-                if (!drm_panel_add_follower(&core_data->sdev->dev, &core_data->panel_follower))
-                        core_data->panel_follower_added = true;
-        }
         if (core_data->fb && core_data->fb->ready) {
                 core_data->fallback_active = true;
                 goodix_thp_set_irq_enable(core_data, IRQ_ENABLE_FLAG);
                 ts_info(tdev->dev, "boot touch active (kernel fallback -> awaiting odm_tsc)");
+        }
+        if (drm_is_panel_follower(&core_data->sdev->dev)) {
+                core_data->panel_follower.funcs = &goodix_thp_pf_funcs;
+                if (!drm_panel_add_follower(&core_data->sdev->dev, &core_data->panel_follower))
+                        core_data->panel_follower_added = true;
         }""",
     "goodix_thp.c init fallback solver + drm_panel_follower in probe",
 )

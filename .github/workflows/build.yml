@@ -92,7 +92,7 @@ jobs:
           chmod 755 "tail-stage/$REL/libexec/stock-firmware"
           cat > "tail-stage/$REL/stock-firmware.conf" << 'EOF'
           release=avr-stock
-          mounts="vendor=super/vendor$slot vendor_a=super/vendor_a system=super/system$slot system_a=super/system_a modem=modem$slot modem_a=modem_a"
+          mounts="vendor=super/vendor$slot vendor_a=super/vendor_a system_a=super/system_a modem=modem$slot modem_a=modem_a"
           firmware="qcom=modem/image:modem_a/image:vendor/firmware:vendor_a/firmware"
           files="aw88261_acf.bin=vendor/firmware/aw882xx_acf.bin"
           required=""
@@ -130,7 +130,7 @@ jobs:
             ls -la /dev/dri/ /sys/class/backlight/ 2>&1
             for f in /sys/class/drm/card*-*/status; do [ -e "$f" ] && echo "$f: $(cat "$f")"; done
             echo "=== DISPLAY / TOUCH / RPMH DMESG ==="
-            dmesg | grep -iE 'BOE|dispcc|mdss|dpu|dsi|ili97701|panel|backlight|drm|goodix|rpmh-reg|vreg_l' | tail -n 100
+            dmesg | grep -iE 'BOE|dispcc|mdss|dpu|dsi|ili97701|panel|backlight|drm|goodix|thp|rpmh-reg|vreg_l' | tail -n 100
           } > /run/avr-stage5.log 2>&1
           cp /run/avr-stage5.log /var/log/avr-display.log 2>/dev/null || true
           journalctl -u denial.service -n 30 --no-pager -o cat >> /var/log/avr-display.log 2>&1 || true
@@ -203,7 +203,7 @@ jobs:
           WantedBy=multi-user.target
           EOF
           ln -s ../avr-diag.service "tail-stage/$REL/systemd/system/multi-user.target.wants/avr-diag.service"
-          # fix47: Run stock Lenovo/Motorola Goodix THP daemon (odm_tsc + libgdix_tsc.so) in a clean bionic chroot
+          # fix48: Run stock Lenovo/Motorola Goodix THP daemon (odm_tsc + libgdix_tsc.so) in a clean bionic chroot
           cat > "tail-stage/$REL/libexec/odm-tsc-run" << 'EOF'
           #!/bin/sh
           set -eu
@@ -211,14 +211,17 @@ jobs:
           exec > "$LOG" 2>&1
           echo "=== odm-tsc-run start: $(date) ==="
 
+          [ -c /dev/thp ] || modprobe goodix_thp_drv 2>/dev/null || true
           for i in $(seq 1 40); do
             [ -c /dev/thp ] && [ -c /dev/input_agent ] && break
             sleep 0.5
           done
           if [ ! -c /dev/thp ] || [ ! -c /dev/input_agent ]; then
             echo "ERROR: /dev/thp or /dev/input_agent missing"
+            cp -f "$LOG" /var/log/odm-tsc.log 2>/dev/null || true
             exit 1
           fi
+          echo "Pre-launch mode: $(cat /sys/devices/platform/goodix_thp.0/mode 2>/dev/null || echo unknown)"
 
           VENDOR=""
           SYSROOT=""
@@ -229,8 +232,8 @@ jobs:
                 break
               fi
             done
-            for s in /run/stock-firmware/system/system /run/stock-firmware/system \
-                     /run/stock-firmware/system_a/system /run/stock-firmware/system_a; do
+            for s in /run/stock-firmware/system_a/system /run/stock-firmware/system_a \
+                     /run/stock-firmware/system/system /run/stock-firmware/system; do
               if [ -x "$s/bin/bootstrap/linker64" ] && [ -d "$s/lib64/bootstrap" ]; then
                 SYSROOT="$s"
                 break
@@ -243,6 +246,7 @@ jobs:
           if [ -z "$VENDOR" ] || [ -z "$SYSROOT" ]; then
             echo "ERROR: stock vendor='$VENDOR' or system='$SYSROOT' not ready"
             ls -la /run/stock-firmware/ 2>&1 || true
+            cp -f "$LOG" /var/log/odm-tsc.log 2>/dev/null || true
             exit 1
           fi
           echo "Using VENDOR=$VENDOR SYSROOT=$SYSROOT"
@@ -287,6 +291,8 @@ jobs:
 
           chmod 0666 /dev/thp /dev/input_agent
           echo "Launching chroot $ROOT /vendor/bin/odm_tsc"
+          cp -f "$LOG" /var/log/odm-tsc.log 2>/dev/null || true
+          sync
           export LD_LIBRARY_PATH=/vendor/lib64:/system/lib64:/system/lib64/bootstrap
           exec chroot "$ROOT" /vendor/bin/odm_tsc
           EOF
@@ -294,18 +300,17 @@ jobs:
           cat > "tail-stage/$REL/systemd/system/odm-tsc.service" << 'EOF'
           [Unit]
           Description=Stock Goodix THP Touch Daemon (odm_tsc)
-          After=local-fs.target stock-firmware.service
-          Wants=stock-firmware.service
+          After=denial.service systemd-user-sessions.service
           StartLimitIntervalSec=60
-          StartLimitBurst=5
+          StartLimitBurst=3
 
           [Service]
           Type=simple
+          ExecStartPre=/bin/sleep 6
           ExecStart=/bin/sh -c 'exec /usr/lib/modules/$(uname -r)/libexec/odm-tsc-run'
           Restart=on-failure
           RestartSec=3
-          CPUSchedulingPolicy=fifo
-          CPUSchedulingPriority=49
+          Nice=-10
           OOMScoreAdjust=-900
 
           [Install]
