@@ -4278,6 +4278,7 @@ replace_once(
 
 # Patch goodix_thp_spi.c
 replace_once(THP_SPI_C, '#include <linux/mmi_device.h>\n', '', "goodix_thp_spi.c drop mmi_device.h")
+replace_once(THP_SPI_C, '#include "goodix_thp.h"\n', '#include "goodix_thp.h"\n#include <linux/string.h>\n', "goodix_thp_spi.c add linux/string.h (strncpy)")
 replace_once(
     THP_SPI_C,
     "u32 checksum16_u32(const u8 *data, int size)",
