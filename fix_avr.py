@@ -3724,13 +3724,14 @@ NEW_ICC_MK2 = "obj-$(CONFIG_INTERCONNECT_QCOM_MOLOKAI) += qnoc-molokai.o\nobj-$(
 replace_once(ICC_MAKEFILE, OLD_ICC_MK2, NEW_ICC_MK2, "icc qcom Makefile molokai obj")
 
 OLD_CFG7B = "CONFIG_BATTERY_QCOM_BATTMGR=m"
-NEW_CFG7B = """CONFIG_BATTERY_QCOM_BATTMGR=m
+NEW_CFG7B = """CONFIG_LOCALVERSION="-avr50"
+CONFIG_BATTERY_QCOM_BATTMGR=m
 CONFIG_INTERCONNECT_QCOM_MOLOKAI=y
 CONFIG_PSTORE=y
 CONFIG_PSTORE_CONSOLE=y
 CONFIG_PSTORE_RAM=y
 CONFIG_SND_SOC_AW88261=m"""
-replace_once(DEV_CFG, OLD_CFG7B, NEW_CFG7B, "devices/avr/kernel.config molokai icc + pstore")
+replace_once(DEV_CFG, OLD_CFG7B, NEW_CFG7B, "devices/avr/kernel.config molokai icc + pstore + localversion")
 
 
 # --- fix42: aw88261 reset-gpios pulse (amps don't ACK i2c without it) ---
