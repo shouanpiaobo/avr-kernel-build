@@ -161,15 +161,22 @@ jobs:
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
           mkdir -p "tail-stage/$REL/denial"
           cat > "tail-stage/$REL/denial/outputs.conf" << 'EOF'
-          # Lenovo Legion Y70 (2026) 1440x3168 (~520 ppi) 1.7x scale
+          # Lenovo Legion Y70 (2026) 1440x3168 (~520 ppi) 2x HiDPI (720x1584 logical)
           DSI-1=0,0
           mode=DSI-1,1440,3168,120000
-          scale=DSI-1,1.7
+          scale=DSI-1,2
           primary=DSI-1
           Unknown-1=0,0
-          scale=Unknown-1,1.7
+          scale=Unknown-1,2
           EOF
           mkdir -p "tail-stage/$REL/systemd/system/multi-user.target.wants"
+          mkdir -p "tail-stage/$REL/systemd/system/sing-box.service.d"
+          cat > "tail-stage/$REL/systemd/system/sing-box.service.d/wait-rmnet.conf" << 'EOF'
+          [Service]
+          ExecStartPre=/bin/sh -c 'for i in $(seq 1 40); do [ -d /sys/class/net/rmnet_data0 ] && exit 0; sleep 0.5; done; exit 0'
+          Restart=on-failure
+          RestartSec=5
+          EOF
           ln -s /dev/null "tail-stage/$REL/systemd/system/boot.automount"
           ln -s /dev/null "tail-stage/$REL/systemd/system/boot.mount"
           cat > "tail-stage/$REL/systemd/system/avr-diag.service" << 'EOF'

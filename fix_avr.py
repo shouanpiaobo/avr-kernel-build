@@ -64,7 +64,8 @@ OLD_INC = """#include "alor-moto-common-base.dtsi" """.rstrip()
 
 NEW_INC = """#include "alor-moto-common-base.dtsi"
 #include <dt-bindings/input/linux-event-codes.h>
-#include <dt-bindings/regulator/qcom,rpmh-regulator.h>"""
+#include <dt-bindings/regulator/qcom,rpmh-regulator.h>
+#include <dt-bindings/thermal/thermal.h>"""
 
 replace_once(DTS, OLD_INC, NEW_INC, "alor-avr-base.dts input/regulator headers")
 
@@ -452,8 +453,69 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \tstatus = "disabled";
 };
 
-&pdp_scmi {
+&pdp1 {
 \tstatus = "disabled";
+};
+
+/* Mainline SCMI CPUFreq (Kaanapali-compatible PDP0 mailbox + perf protocol) */
+&pdp0 {
+\tcompatible = "qcom,kaanapali-cpucp-mbox", "qcom,x1e80100-cpucp-mbox";
+\treg = <0x0 0x17610000 0x0 0x8000>, <0x0 0x19980000 0x0 0x8000>;
+\t/delete-property/ reg-names;
+\t/delete-property/ qcom,rx-chans;
+};
+
+&pdp_scmi_perf {
+\t/delete-property/ #clock-cells;
+\t#power-domain-cells = <1>;
+};
+
+&CPU0 {
+\t/delete-property/ clocks;
+\tpower-domains = <&CPU_PD0>, <&pdp_scmi_perf 0>;
+\tpower-domain-names = "psci", "perf";
+};
+
+&CPU1 {
+\t/delete-property/ clocks;
+\tpower-domains = <&CPU_PD1>, <&pdp_scmi_perf 0>;
+\tpower-domain-names = "psci", "perf";
+};
+
+&CPU2 {
+\t/delete-property/ clocks;
+\tpower-domains = <&CPU_PD2>, <&pdp_scmi_perf 0>;
+\tpower-domain-names = "psci", "perf";
+};
+
+&CPU3 {
+\t/delete-property/ clocks;
+\tpower-domains = <&CPU_PD3>, <&pdp_scmi_perf 0>;
+\tpower-domain-names = "psci", "perf";
+};
+
+&CPU4 {
+\t/delete-property/ clocks;
+\tpower-domains = <&CPU_PD4>, <&pdp_scmi_perf 0>;
+\tpower-domain-names = "psci", "perf";
+};
+
+&CPU5 {
+\t/delete-property/ clocks;
+\tpower-domains = <&CPU_PD5>, <&pdp_scmi_perf 0>;
+\tpower-domain-names = "psci", "perf";
+};
+
+&CPU6 {
+\t/delete-property/ clocks;
+\tpower-domains = <&CPU_PD6>, <&pdp_scmi_perf 1>;
+\tpower-domain-names = "psci", "perf";
+};
+
+&CPU7 {
+\t/delete-property/ clocks;
+\tpower-domains = <&CPU_PD7>, <&pdp_scmi_perf 1>;
+\tpower-domain-names = "psci", "perf";
 };
 
 &usb0 {
@@ -1262,6 +1324,59 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\t <&mdss_dsi1_phy DSI_PIXEL_PLL_CLK>;
 \t/delete-property/ clock-names;
 };"""
+
+_thermal_blocks = []
+for _z in ([f"cpu-0-{i}-{j}" for i in range(6) for j in range(2)] +
+           [f"cpu-1-{i}-{j}" for i in range(2) for j in range(2)]):
+    _lbl = _z.replace("-", "_")
+    _cdev = "&CPU0" if _z.startswith("cpu-0-") else "&CPU6"
+    _thermal_blocks.append(f"""\t{_z} {{
+\t\tpolling-delay-passive = <100>;
+\t\tpolling-delay = <0>;
+\t\ttrips {{
+\t\t\t{_lbl}_avr_passive: avr-passive {{
+\t\t\t\ttemperature = <90000>;
+\t\t\t\thysteresis = <5000>;
+\t\t\t\ttype = "passive";
+\t\t\t}};
+\t\t\tavr-crit {{
+\t\t\t\ttemperature = <115000>;
+\t\t\t\thysteresis = <0>;
+\t\t\t\ttype = "critical";
+\t\t\t}};
+\t\t}};
+\t\tcooling-maps {{
+\t\t\tavr_cdev {{
+\t\t\t\ttrip = <&{_lbl}_avr_passive>;
+\t\t\t\tcooling-device = <{_cdev} THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+\t\t\t}};
+\t\t}};
+\t}};""")
+for _idx in range(8):
+    _thermal_blocks.append(f"""\tgpuss-{_idx} {{
+\t\tpolling-delay-passive = <100>;
+\t\tpolling-delay = <0>;
+\t\ttrips {{
+\t\t\ttj_cfg {{
+\t\t\t\ttemperature = <92000>;
+\t\t\t\thysteresis = <5000>;
+\t\t\t}};
+\t\t\tavr-crit {{
+\t\t\t\ttemperature = <115000>;
+\t\t\t\thysteresis = <0>;
+\t\t\t\ttype = "critical";
+\t\t\t}};
+\t\t}};
+\t\tcooling-maps {{
+\t\t\tgpu{_idx}_cdev {{
+\t\t\t\tcooling-device = <&gpu THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+\t\t\t}};
+\t\t}};
+\t}};""")
+NEW_BASE += (
+    "\n\n/* Mainline relaxed gaming thermal cooling (CPU 90C, GPU 92C, critical 115C) */\n"
+    "&thermal_zones {\n" + "\n".join(_thermal_blocks) + "\n};"
+)
 
 replace_once(DTS, OLD_BASE, NEW_BASE, "alor-avr-base.dts Stage 1+2+3+4 fixes")
 
