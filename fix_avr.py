@@ -39,6 +39,10 @@ RPMHPD_C = ROOT / "drivers/pmdomain/qcom/rpmhpd.c"
 Q6V5_PAS_C = ROOT / "drivers/remoteproc/qcom_q6v5_pas.c"
 PINCTRL_C = ROOT / "drivers/pinctrl/qcom/pinctrl-alor.c"
 GOODIX_C = ROOT / "drivers/input/touchscreen/goodix_berlin_core.c"
+TS_DIR = ROOT / "drivers/input/touchscreen"
+TS_KCONFIG = TS_DIR / "Kconfig"
+TS_MAKEFILE = TS_DIR / "Makefile"
+GOODIX_THP_DIR = TS_DIR / "goodix_thp"
 PANEL_DIR = ROOT / "drivers/gpu/drm/panel"
 PANEL_BOE_C = PANEL_DIR / "panel-boe-ili97701a.c"
 PANEL_KCONFIG = PANEL_DIR / "Kconfig"
@@ -421,22 +425,34 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \tstatus = "okay";
 
 \ttouchscreen@0 {
-\t\tcompatible = "goodix,gt9916";
+\t\tcompatible = "goodix_thp";
 \t\treg = <0>;
 \t\tspi-max-frequency = <15000000>;
+\t\tspi-mode = <0>;
+\t\tbits-per-word = <8>;
+\t\tchip-type = <2>;
 
 \t\tinterrupts-extended = <&tlmm 55 IRQ_TYPE_EDGE_FALLING>;
-\t\treset-gpios = <&tlmm 161 GPIO_ACTIVE_LOW>;
+\t\treset-gpios = <&tlmm 161 GPIO_ACTIVE_HIGH>;
 
+\t\tgoodix,irq-flags = <0x2002>;
+\t\tgoodix,panel-max-id = <10>;
+\t\tgoodix,panel-max-x = <23040>;
+\t\tgoodix,panel-max-y = <50688>;
+\t\tgoodix,panel-max-w = <255>;
+\t\tgoodix,panel-max-p = <4096>;
+\t\tgoodix,iovdd-name = "iovdd";
+\t\tiovdd-supply = <&vreg_l4b_1p8>;
+\t\tgoodix,avdd-name = "avdd";
 \t\tavdd-supply = <&vreg_l14b_3p2>;
-\t\tvddio-supply = <&vreg_l4b_1p8>;
+\t\tgoodix,esd-enable;
+\t\tgoodix,cpu-affinity = <0xf0>;
+\t\tmmi,resolution_boost = <16>;
+
+\t\tpanel = <&panel>;
 
 \t\tpinctrl-names = "default";
 \t\tpinctrl-0 = <&ts_int_active>, <&ts_rst_active>;
-
-\t\t/* Native 1440x3168 pixel coordinates for kernel GT9916K THP driver */
-\t\ttouchscreen-size-x = <1440>;
-\t\ttouchscreen-size-y = <3168>;
 \t};
 };
 
@@ -540,6 +556,8 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 
 /* Perpetua: replace the bootloader's vendor tree (base "alor SoC" + dtbo "avr") */
 / {
+\tmodel = "XT2611-1";
+
 \treserved-memory {
 \t\t/* Motorola stock ramoops region (from alor-moto-common-overlay.dtsi) */
 \t\tramoops@ae000000 {
@@ -1213,7 +1231,7 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 
 \t\t\tstatus = "okay";
 
-\t\t\tpanel@0 {
+\t\t\tpanel: panel@0 {
 \t\t\t\tcompatible = "boe,ili97701a";
 \t\t\t\treg = <0>;
 
@@ -3524,7 +3542,7 @@ NEW_GOODIX_WAKE = """\tdisable_irq(cd->irq);
 replace_once(GOODIX_C, OLD_GOODIX_WAKE, NEW_GOODIX_WAKE, "goodix_berlin_core.c recalibrate THP on wake")
 
 # 5ab. Install BOE ILI97701A 1440x3168 DSC DSI panel driver
-PANEL_BOE_SRC = '// SPDX-License-Identifier: GPL-2.0-only\n/*\n * BOE ILI97701A 6.82" 1440x3168 10-bpc DSC 1.1 AMOLED DSI command-mode panel\n * (Lenovo Legion Y70 2026 / avr / XT2611-1)\n */\n\n#include <linux/backlight.h>\n#include <linux/delay.h>\n#include <linux/device.h>\n#include <linux/gpio/consumer.h>\n#include <linux/mod_devicetable.h>\n#include <linux/module.h>\n#include <linux/regulator/consumer.h>\n\n#include <drm/display/drm_dsc.h>\n#include <drm/display/drm_dsc_helper.h>\n#include <drm/drm_connector.h>\n#include <drm/drm_crtc.h>\n#include <drm/drm_mipi_dsi.h>\n#include <drm/drm_modes.h>\n#include <drm/drm_panel.h>\n#include <video/mipi_display.h>\n\n#define ILI97701A_MAX_BRIGHTNESS\t16180\n#define ILI97701A_DEFAULT_BRIGHTNESS\t7001\n\nstatic const struct regulator_bulk_data boe_ili97701a_supplies[] = {\n\t{ .supply = "vddio" },\n\t{ .supply = "vdd" },\n\t{ .supply = "vci" },\n};\n\nenum { VDDIO, VDD, VCI };\n\n/*\n * 1440x3168 command mode, htotal=1482 (hfp=14, hpw=14, hbp=14), vbp=40, vpw=2.\n * vbp+vpw=42 > kaanapali min_prefill_lines (35) so DPU _dpu_plane_calc_bw()\n * does not multiply plane bandwidth by 35/6 and hit -E2BIG on 2+ planes.\n * With RGB101010 + 8 bpp DSC 1.1 across 4 lanes:\n *   new_hdisplay = 1440 * 8 / 30 = 384, new_htotal = 426\n *   bitclk = 426 * 3220 * 120 * 30 / 4 = 1,234,548,000 Hz (~1.234 GHz stock)\n * Both 120 Hz (vtotal=3220) and 60 Hz (vtotal=6440) share the same DSI link rate.\n */\n#define ILI97701A_MODE(_fps, _vtotal) {\t\t\t\t\t\\\n\t.clock = (1440 + 14 + 14 + 14) * (_vtotal) * (_fps) / 1000,\t\\\n\t.hdisplay = 1440,\t\t\t\t\t\t\\\n\t.hsync_start = 1440 + 14,\t\t\t\t\t\\\n\t.hsync_end = 1440 + 14 + 14,\t\t\t\t\t\\\n\t.htotal = 1440 + 14 + 14 + 14,\t\t\t\t\t\\\n\t.vdisplay = 3168,\t\t\t\t\t\t\\\n\t.vsync_start = (_vtotal) - 40 - 2,\t\t\t\t\\\n\t.vsync_end = (_vtotal) - 40,\t\t\t\t\t\\\n\t.vtotal = (_vtotal),\t\t\t\t\t\t\\\n\t.width_mm = 72,\t\t\t\t\t\t\t\\\n\t.height_mm = 157,\t\t\t\t\t\t\\\n\t.type = DRM_MODE_TYPE_DRIVER,\t\t\t\t\t\\\n}\n\nstruct boe_ili97701a_rate {\n\tstruct drm_display_mode mode;\n\tu8 rate_arg;\n};\n\nstatic const struct boe_ili97701a_rate boe_ili97701a_rates[] = {\n\t{ ILI97701A_MODE(120, 3220), 0x00 },\n\t{ ILI97701A_MODE(60, 6440), 0x01 },\n};\n\nstruct boe_ili97701a {\n\tstruct drm_panel panel;\n\tstruct mipi_dsi_device *dsi;\n\tstruct drm_connector *connector;\n\tstruct drm_dsc_config dsc;\n\tstruct regulator_bulk_data *supplies;\n\tstruct gpio_desc *reset_gpio;\n\tbool powered;\n\tbool boot_checked;\n\tbool boot_live;\n};\n\nstatic inline struct boe_ili97701a *to_boe_ili97701a(struct drm_panel *panel)\n{\n\treturn container_of(panel, struct boe_ili97701a, panel);\n}\n\nstatic int boe_ili97701a_power_on(struct boe_ili97701a *ctx)\n{\n\tint ret;\n\n\tif (ctx->powered)\n\t\treturn 0;\n\n\tret = regulator_enable(ctx->supplies[VDDIO].consumer);\n\tif (ret)\n\t\treturn ret;\n\tusleep_range(1000, 2000);\n\n\tret = regulator_enable(ctx->supplies[VDD].consumer);\n\tif (ret)\n\t\tgoto err_vddio;\n\tusleep_range(1000, 2000);\n\n\tret = regulator_enable(ctx->supplies[VCI].consumer);\n\tif (ret)\n\t\tgoto err_vdd;\n\n\tctx->powered = true;\n\treturn 0;\n\nerr_vdd:\n\tregulator_disable(ctx->supplies[VDD].consumer);\nerr_vddio:\n\tregulator_disable(ctx->supplies[VDDIO].consumer);\n\treturn ret;\n}\n\nstatic void boe_ili97701a_power_off(struct boe_ili97701a *ctx)\n{\n\tif (!ctx->powered)\n\t\treturn;\n\n\tusleep_range(1000, 2000);\n\tregulator_disable(ctx->supplies[VCI].consumer);\n\tusleep_range(1000, 2000);\n\tregulator_disable(ctx->supplies[VDD].consumer);\n\tusleep_range(1000, 2000);\n\tregulator_disable(ctx->supplies[VDDIO].consumer);\n\tctx->powered = false;\n}\n\nstatic void boe_ili97701a_reset(struct boe_ili97701a *ctx)\n{\n\t/* Stock reset sequence: <0 3 1 1 0 1 1 20> (GPIO_ACTIVE_LOW) */\n\tgpiod_direction_output(ctx->reset_gpio, 1);\n\tusleep_range(3000, 4000);\n\tgpiod_set_value_cansleep(ctx->reset_gpio, 0);\n\tusleep_range(1000, 2000);\n\tgpiod_set_value_cansleep(ctx->reset_gpio, 1);\n\tusleep_range(1000, 2000);\n\tgpiod_set_value_cansleep(ctx->reset_gpio, 0);\n\tmsleep(20);\n}\n\nstatic const struct boe_ili97701a_rate *\nboe_ili97701a_get_rate(struct boe_ili97701a *ctx)\n{\n\tconst struct drm_connector_state *conn_state;\n\tconst struct drm_display_mode *mode;\n\tunsigned int i;\n\n\tif (!ctx->connector)\n\t\treturn &boe_ili97701a_rates[0];\n\n\tconn_state = ctx->connector->state;\n\tif (!conn_state || !conn_state->crtc || !conn_state->crtc->state)\n\t\treturn &boe_ili97701a_rates[0];\n\n\tmode = &conn_state->crtc->state->mode;\n\tfor (i = 0; i < ARRAY_SIZE(boe_ili97701a_rates); i++)\n\t\tif (drm_mode_match(mode, &boe_ili97701a_rates[i].mode,\n\t\t\t\t   DRM_MODE_MATCH_TIMINGS | DRM_MODE_MATCH_CLOCK))\n\t\t\treturn &boe_ili97701a_rates[i];\n\n\treturn &boe_ili97701a_rates[0];\n}\n\nstatic int boe_ili97701a_on(struct boe_ili97701a *ctx,\n\t\t\t    const struct boe_ili97701a_rate *rate)\n{\n\tstruct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };\n\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x07);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x8a, 0x01);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x8b, 0xa0, 0x21);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x81, 0x00, 0x00, 0x00, 0x00, 0x00, 0x11, 0x00, 0x00, 0xab, 0x30, 0x80, 0x0c, 0x60, 0x05, 0xa0, 0x00, 0x16, 0x02, 0xd0, 0x02, 0xd0, 0x02, 0x00, 0x02, 0x68, 0x00, 0x20, 0x02, 0x68, 0x00, 0x0a, 0x00, 0x0c, 0x04, 0x93, 0x03, 0x78, 0x18, 0x00, 0x10, 0xf0, 0x07, 0x10, 0x20, 0x00, 0x06, 0x0f, 0x0f, 0x33, 0x0e, 0x1c, 0x2a, 0x38, 0x46, 0x54, 0x62, 0x69, 0x70, 0x77, 0x79, 0x7b, 0x7d, 0x7e, 0x01, 0x02, 0x22, 0x00, 0x2a, 0x40, 0x2a, 0xbe, 0x3a, 0xfc, 0x3a, 0xfa, 0x3a, 0xf8, 0x3b, 0x38, 0x3b, 0x78, 0x3b, 0xb6, 0x4b, 0xf6, 0x4c, 0x34, 0x4c, 0x74, 0x5c, 0x74, 0x8c, 0xf4, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x07);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x8a, 0x01);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x8b, 0xa0, 0x21);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x31);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd0, 0x80);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x08);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc8, 0x62);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x21);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xa4, 0x38);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x23);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x85, 0x15);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x5e, 0x01);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x60, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x61, 0x0f);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x6d, 0x01);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x35, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x53, 0x20);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x51, 0x1b, 0x59);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x03);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x91);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x1e);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc0, 0x10);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc1, 0x70, 0x9c, 0xc9);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc2, 0xff, 0xff, 0xff, 0x78, 0xe5, 0x7a, 0xf0);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc5, 0x44, 0x00, 0x00, 0x44, 0x00, 0x00, 0x44, 0x00, 0x00, 0x44, 0x00, 0x00, 0x44, 0x00, 0x00, 0x42, 0x02, 0xeb, 0x21, 0x23, 0x90, 0x10, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc7, 0x55, 0xff, 0xff, 0x55, 0xff, 0xff, 0x54, 0x10, 0xff, 0x43, 0x80, 0x80, 0x44, 0x00, 0x00, 0x33, 0x90, 0x6b, 0x32, 0x0c, 0xae, 0x20, 0x50, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc8, 0x44, 0x00, 0x00, 0x44, 0x00, 0x00, 0x14, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc9, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xca, 0xec, 0xec, 0xed, 0xed, 0xee, 0xef, 0xf8, 0xff, 0xfc, 0xfc, 0xf2, 0xfb, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xcb, 0xf0, 0xf0, 0xf0, 0xf1, 0xf1, 0xf2, 0xfa, 0xff, 0xff, 0xfe, 0xeb, 0xf0, 0xf2, 0xff, 0xfe, 0xfb, 0xff, 0xf9, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xcc, 0xec, 0xec, 0xec, 0xed, 0xee, 0xef, 0xf9, 0xff, 0xff, 0xfe, 0xe9, 0xed, 0xef, 0xf1, 0xf4, 0xf5, 0xf4, 0xf4, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x24);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x80, 0x0e);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x81, 0x11);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x84, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x95, 0xff);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x96, 0x0b);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x97, 0x40);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x98, 0x02);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x99, 0xd0);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x60, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x53, 0x20);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x2d);\n\tmipi_dsi_dcs_write_var_seq_multi(&dsi_ctx, 0x83, rate->rate_arg);\n\tmipi_dsi_dcs_write_var_seq_multi(&dsi_ctx, 0xf2, rate->rate_arg);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xcd, 0x01);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x24);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x8b, 0x31, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x8c, 0x31, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x08);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd2, 0x01);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd3, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd4, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xed, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xee, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x2d);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x97, 0x03);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb1, 0x03);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x98, 0x03, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x99, 0x05, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x9a, 0x0b, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x9b, 0x17, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xa0, 0x00, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xa1, 0x01, 0x02);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x08);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf5, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf6, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf7, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x2d);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xce, 0x55);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\tmipi_dsi_dcs_exit_sleep_mode_multi(&dsi_ctx);\n\tmipi_dsi_msleep(&dsi_ctx, 120);\n\tmipi_dsi_dcs_set_display_on_multi(&dsi_ctx);\n\tmipi_dsi_msleep(&dsi_ctx, 20);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x51, 0x1b, 0x59);\n\n\treturn dsi_ctx.accum_err;\n}\n\nstatic int boe_ili97701a_prepare(struct drm_panel *panel)\n{\n\tstruct boe_ili97701a *ctx = to_boe_ili97701a(panel);\n\tstruct device *dev = &ctx->dsi->dev;\n\tconst struct boe_ili97701a_rate *rate = boe_ili97701a_get_rate(ctx);\n\tstruct drm_dsc_picture_parameter_set pps;\n\tu8 pwr = 0, bl[2] = { 0, 0 }, id[3] = { 0, 0, 0 };\n\tssize_t r;\n\tint ret;\n\n\tret = boe_ili97701a_power_on(ctx);\n\tif (ret) {\n\t\tdev_err(dev, "failed to power on panel: %d\\n", ret);\n\t\treturn ret;\n\t}\n\n\tctx->dsi->mode_flags |= MIPI_DSI_MODE_LPM;\n\n\tif (!ctx->boot_checked) {\n\t\tctx->boot_checked = true;\n\t\tr = mipi_dsi_dcs_read(ctx->dsi, MIPI_DCS_GET_POWER_MODE, &pwr, 1);\n\t\tmipi_dsi_dcs_read(ctx->dsi, MIPI_DCS_GET_DISPLAY_BRIGHTNESS, bl, 2);\n\t\tmipi_dsi_dcs_read(ctx->dsi, 0xda, &id[0], 1);\n\t\tmipi_dsi_dcs_read(ctx->dsi, 0xdb, &id[1], 1);\n\t\tmipi_dsi_dcs_read(ctx->dsi, 0xdc, &id[2], 1);\n\t\tdev_info(dev, "BOE boot probe: pwr=0x%02x bl=0x%02x%02x id=%02x.%02x.%02x (r=%zd)\\n",\n\t\t\t pwr, bl[0], bl[1], id[0], id[1], id[2], r);\n\t\tif (r >= 0 && pwr == 0x9c) {\n\t\t\tdev_info(dev, "BOE panel already lit by bootloader (0x9c), keeping live\\n");\n\t\t\tctx->boot_live = true;\n\t\t\tctx->dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;\n\t\t\treturn 0;\n\t\t}\n\t} else if (ctx->boot_live) {\n\t\tstruct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };\n\n\t\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\t\tmipi_dsi_dcs_exit_sleep_mode_multi(&dsi_ctx);\n\t\tmipi_dsi_msleep(&dsi_ctx, 120);\n\t\tmipi_dsi_dcs_set_display_on_multi(&dsi_ctx);\n\t\tmipi_dsi_msleep(&dsi_ctx, 20);\n\t\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x51, 0x1b, 0x59);\n\t\tctx->dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;\n\t\treturn dsi_ctx.accum_err;\n\t}\n\n\tboe_ili97701a_reset(ctx);\n\n\tret = boe_ili97701a_on(ctx, rate);\n\tif (ret) {\n\t\tdev_err(dev, "failed to initialize panel: %d\\n", ret);\n\t\tgoto err_power_off;\n\t}\n\n\tdrm_dsc_pps_payload_pack(&pps, &ctx->dsc);\n\tret = mipi_dsi_picture_parameter_set(ctx->dsi, &pps);\n\tif (ret) {\n\t\tdev_err(dev, "failed to transmit PPS: %d\\n", ret);\n\t\tgoto err_power_off;\n\t}\n\n\tr = mipi_dsi_dcs_read(ctx->dsi, MIPI_DCS_GET_POWER_MODE, &pwr, 1);\n\tmipi_dsi_dcs_read(ctx->dsi, MIPI_DCS_GET_DISPLAY_BRIGHTNESS, bl, 2);\n\tdev_info(dev, "BOE post-init: pwr=0x%02x bl=0x%02x%02x (r=%zd)\\n",\n\t\t pwr, bl[0], bl[1], r);\n\n\tctx->dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;\n\treturn 0;\n\nerr_power_off:\n\tctx->dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;\n\tgpiod_set_value_cansleep(ctx->reset_gpio, 1);\n\tboe_ili97701a_power_off(ctx);\n\treturn ret;\n}\n\nstatic int boe_ili97701a_disable(struct drm_panel *panel)\n{\n\tstruct boe_ili97701a *ctx = to_boe_ili97701a(panel);\n\tstruct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };\n\n\tif (!ctx->powered)\n\t\treturn 0;\n\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\tmipi_dsi_dcs_set_display_off_multi(&dsi_ctx);\n\tmipi_dsi_msleep(&dsi_ctx, 20);\n\n\treturn dsi_ctx.accum_err;\n}\n\nstatic int boe_ili97701a_unprepare(struct drm_panel *panel)\n{\n\tstruct boe_ili97701a *ctx = to_boe_ili97701a(panel);\n\tstruct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };\n\n\tif (!ctx->powered)\n\t\treturn 0;\n\n\tmipi_dsi_dcs_enter_sleep_mode_multi(&dsi_ctx);\n\tmipi_dsi_msleep(&dsi_ctx, 190);\n\tif (dsi_ctx.accum_err)\n\t\tdev_err(&ctx->dsi->dev, "failed to enter sleep mode: %d\\n",\n\t\t\tdsi_ctx.accum_err);\n\n\tif (ctx->boot_live)\n\t\treturn 0;\n\n\tgpiod_set_value_cansleep(ctx->reset_gpio, 1);\n\tboe_ili97701a_power_off(ctx);\n\treturn 0;\n}\n\nstatic int boe_ili97701a_get_modes(struct drm_panel *panel,\n\t\t\t\t   struct drm_connector *connector)\n{\n\tstruct boe_ili97701a *ctx = to_boe_ili97701a(panel);\n\tstruct drm_display_mode *mode;\n\tunsigned int i;\n\n\tctx->connector = connector;\n\n\tfor (i = 0; i < ARRAY_SIZE(boe_ili97701a_rates); i++) {\n\t\tmode = drm_mode_duplicate(connector->dev, &boe_ili97701a_rates[i].mode);\n\t\tif (!mode)\n\t\t\treturn -ENOMEM;\n\n\t\tif (i == 0)\n\t\t\tmode->type |= DRM_MODE_TYPE_PREFERRED;\n\n\t\tdrm_mode_set_name(mode);\n\t\tdrm_mode_probed_add(connector, mode);\n\t}\n\n\tconnector->display_info.width_mm = 72;\n\tconnector->display_info.height_mm = 157;\n\n\treturn ARRAY_SIZE(boe_ili97701a_rates);\n}\n\nstatic const struct drm_panel_funcs boe_ili97701a_panel_funcs = {\n\t.prepare = boe_ili97701a_prepare,\n\t.disable = boe_ili97701a_disable,\n\t.unprepare = boe_ili97701a_unprepare,\n\t.get_modes = boe_ili97701a_get_modes,\n};\n\nstatic int boe_ili97701a_bl_update_status(struct backlight_device *bl)\n{\n\tstruct mipi_dsi_device *dsi = bl_get_data(bl);\n\tstruct boe_ili97701a *ctx = mipi_dsi_get_drvdata(dsi);\n\tu16 brightness = backlight_get_brightness(bl);\n\n\tif (!ctx->panel.prepared)\n\t\treturn 0;\n\n\treturn mipi_dsi_dcs_set_display_brightness_large(dsi, brightness);\n}\n\nstatic const struct backlight_ops boe_ili97701a_bl_ops = {\n\t.update_status = boe_ili97701a_bl_update_status,\n};\n\nstatic struct backlight_device *\nboe_ili97701a_create_backlight(struct mipi_dsi_device *dsi)\n{\n\tstruct device *dev = &dsi->dev;\n\tconst struct backlight_properties props = {\n\t\t.type = BACKLIGHT_RAW,\n\t\t.brightness = ILI97701A_DEFAULT_BRIGHTNESS,\n\t\t.max_brightness = ILI97701A_MAX_BRIGHTNESS,\n\t};\n\n\treturn devm_backlight_device_register(dev, dev_name(dev), dev, dsi,\n\t\t\t\t\t      &boe_ili97701a_bl_ops, &props);\n}\n\nstatic int boe_ili97701a_probe(struct mipi_dsi_device *dsi)\n{\n\tstruct device *dev = &dsi->dev;\n\tstruct boe_ili97701a *ctx;\n\tint ret;\n\n\tctx = devm_drm_panel_alloc(dev, struct boe_ili97701a, panel,\n\t\t\t\t   &boe_ili97701a_panel_funcs,\n\t\t\t\t   DRM_MODE_CONNECTOR_DSI);\n\tif (IS_ERR(ctx))\n\t\treturn PTR_ERR(ctx);\n\n\tret = devm_regulator_bulk_get_const(dev, ARRAY_SIZE(boe_ili97701a_supplies),\n\t\t\t\t\t    boe_ili97701a_supplies, &ctx->supplies);\n\tif (ret)\n\t\treturn dev_err_probe(dev, ret, "failed to get supplies\\n");\n\n\tctx->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_ASIS);\n\tif (IS_ERR(ctx->reset_gpio))\n\t\treturn dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),\n\t\t\t\t     "failed to get reset-gpios\\n");\n\n\tctx->dsi = dsi;\n\tmipi_dsi_set_drvdata(dsi, ctx);\n\n\tdsi->lanes = 4;\n\tdsi->format = MIPI_DSI_FMT_RGB101010;\n\tdsi->mode_flags = MIPI_DSI_MODE_DSC_ALL_SLICES_IN_PKT | MIPI_DSI_MODE_DSC_TABLE_E5;\n\n\tctx->panel.prepare_prev_first = true;\n\n\tctx->panel.backlight = boe_ili97701a_create_backlight(dsi);\n\tif (IS_ERR(ctx->panel.backlight))\n\t\treturn dev_err_probe(dev, PTR_ERR(ctx->panel.backlight),\n\t\t\t\t     "failed to create backlight\\n");\n\n\tctx->dsc.dsc_version_major = 1;\n\tctx->dsc.dsc_version_minor = 1;\n\tctx->dsc.slice_height = 22;\n\tctx->dsc.slice_width = 720;\n\tctx->dsc.slice_count = 2;\n\tctx->dsc.bits_per_component = 10;\n\tctx->dsc.bits_per_pixel = 8 << 4;\n\tctx->dsc.block_pred_enable = true;\n\tdsi->dsc = &ctx->dsc;\n\n\tret = devm_drm_panel_add(dev, &ctx->panel);\n\tif (ret)\n\t\treturn ret;\n\n\tret = devm_mipi_dsi_attach(dev, dsi);\n\tif (ret)\n\t\treturn dev_err_probe(dev, ret, "failed to attach to DSI host\\n");\n\n\treturn 0;\n}\n\nstatic const struct of_device_id boe_ili97701a_of_match[] = {\n\t{ .compatible = "boe,ili97701a" },\n\t{ /* sentinel */ }\n};\nMODULE_DEVICE_TABLE(of, boe_ili97701a_of_match);\n\nstatic struct mipi_dsi_driver boe_ili97701a_driver = {\n\t.probe = boe_ili97701a_probe,\n\t.driver = {\n\t\t.name = "panel-boe-ili97701a",\n\t\t.of_match_table = boe_ili97701a_of_match,\n\t},\n};\nmodule_mipi_dsi_driver(boe_ili97701a_driver);\n\nMODULE_DESCRIPTION("DRM driver for BOE ILI97701A 1440x3168 DSC panel");\nMODULE_LICENSE("GPL");\n'
+PANEL_BOE_SRC = '// SPDX-License-Identifier: GPL-2.0-only\n/*\n * BOE ILI97701A 6.82" 1440x3168 10-bpc DSC 1.1 AMOLED DSI command-mode panel\n * (Lenovo Legion Y70 2026 / avr / XT2611-1)\n * Supports 120 Hz (preferred), 144 Hz, 90 Hz, and 60 Hz (stock v2 timings).\n */\n\n#include <linux/backlight.h>\n#include <linux/delay.h>\n#include <linux/device.h>\n#include <linux/gpio/consumer.h>\n#include <linux/mod_devicetable.h>\n#include <linux/module.h>\n#include <linux/regulator/consumer.h>\n\n#include <drm/display/drm_dsc.h>\n#include <drm/display/drm_dsc_helper.h>\n#include <drm/drm_connector.h>\n#include <drm/drm_crtc.h>\n#include <drm/drm_mipi_dsi.h>\n#include <drm/drm_modes.h>\n#include <drm/drm_panel.h>\n#include <video/mipi_display.h>\n\n#define ILI97701A_MAX_BRIGHTNESS\t16180\n#define ILI97701A_DEFAULT_BRIGHTNESS\t7001\n\nstatic const struct regulator_bulk_data boe_ili97701a_supplies[] = {\n\t{ .supply = "vddio" },\n\t{ .supply = "vdd" },\n\t{ .supply = "vci" },\n};\n\nenum { VDDIO, VDD, VCI };\n\n/*\n * 1440x3168 command mode, htotal=1482 (hfp=14, hpw=14, hbp=14), vbp=40, vpw=2.\n * vbp+vpw=42 > kaanapali min_prefill_lines (35) so DPU _dpu_plane_calc_bw()\n * does not multiply plane bandwidth by 35/6 and hit -E2BIG on 2+ planes.\n * With RGB101010 + 8 bpp DSC 1.1 across 4 lanes:\n *   new_hdisplay = 1440 * 8 / 30 = 384, new_htotal = 426\n *   120 Hz (vtotal=3220): bitclk = 1,234,548,000 Hz (~1.234 GHz stock)\n *   144 Hz (vtotal=3220): bitclk = 1,481,457,600 Hz (~1.480 GHz stock)\n *    90 Hz (vtotal=3220): bitclk =   925,911,000 Hz (~925 MHz stock)\n *    60 Hz (vtotal=6440): bitclk = 1,234,548,000 Hz (~1.234 GHz stock)\n */\n#define ILI97701A_MODE(_fps, _vtotal) {\t\t\t\t\t\\\n\t.clock = (1440 + 14 + 14 + 14) * (_vtotal) * (_fps) / 1000,\t\\\n\t.hdisplay = 1440,\t\t\t\t\t\t\\\n\t.hsync_start = 1440 + 14,\t\t\t\t\t\\\n\t.hsync_end = 1440 + 14 + 14,\t\t\t\t\t\\\n\t.htotal = 1440 + 14 + 14 + 14,\t\t\t\t\t\\\n\t.vdisplay = 3168,\t\t\t\t\t\t\\\n\t.vsync_start = (_vtotal) - 40 - 2,\t\t\t\t\\\n\t.vsync_end = (_vtotal) - 40,\t\t\t\t\t\\\n\t.vtotal = (_vtotal),\t\t\t\t\t\t\\\n\t.width_mm = 72,\t\t\t\t\t\t\t\\\n\t.height_mm = 157,\t\t\t\t\t\t\\\n\t.type = DRM_MODE_TYPE_DRIVER,\t\t\t\t\t\\\n}\n\nstruct boe_ili97701a_rate {\n\tstruct drm_display_mode mode;\n\tu16 fps;\n};\n\nstatic const struct boe_ili97701a_rate boe_ili97701a_rates[] = {\n\t{ ILI97701A_MODE(120, 3220), 120 },\n\t{ ILI97701A_MODE(144, 3220), 144 },\n\t{ ILI97701A_MODE(90,  3220),  90 },\n\t{ ILI97701A_MODE(60,  6440),  60 },\n};\n\nstruct boe_ili97701a {\n\tstruct drm_panel panel;\n\tstruct mipi_dsi_device *dsi;\n\tstruct drm_connector *connector;\n\tstruct drm_dsc_config dsc;\n\tstruct regulator_bulk_data *supplies;\n\tstruct gpio_desc *reset_gpio;\n\tbool powered;\n\tbool boot_checked;\n\tbool boot_live;\n};\n\nstatic inline struct boe_ili97701a *to_boe_ili97701a(struct drm_panel *panel)\n{\n\treturn container_of(panel, struct boe_ili97701a, panel);\n}\n\nstatic int boe_ili97701a_power_on(struct boe_ili97701a *ctx)\n{\n\tint ret;\n\n\tif (ctx->powered)\n\t\treturn 0;\n\n\tret = regulator_enable(ctx->supplies[VDDIO].consumer);\n\tif (ret)\n\t\treturn ret;\n\tusleep_range(1000, 2000);\n\n\tret = regulator_enable(ctx->supplies[VDD].consumer);\n\tif (ret)\n\t\tgoto err_vddio;\n\tusleep_range(1000, 2000);\n\n\tret = regulator_enable(ctx->supplies[VCI].consumer);\n\tif (ret)\n\t\tgoto err_vdd;\n\n\tctx->powered = true;\n\treturn 0;\n\nerr_vdd:\n\tregulator_disable(ctx->supplies[VDD].consumer);\nerr_vddio:\n\tregulator_disable(ctx->supplies[VDDIO].consumer);\n\treturn ret;\n}\n\nstatic void boe_ili97701a_power_off(struct boe_ili97701a *ctx)\n{\n\tif (!ctx->powered)\n\t\treturn;\n\n\tusleep_range(1000, 2000);\n\tregulator_disable(ctx->supplies[VCI].consumer);\n\tusleep_range(1000, 2000);\n\tregulator_disable(ctx->supplies[VDD].consumer);\n\tusleep_range(1000, 2000);\n\tregulator_disable(ctx->supplies[VDDIO].consumer);\n\tctx->powered = false;\n}\n\nstatic void boe_ili97701a_reset(struct boe_ili97701a *ctx)\n{\n\t/* Stock reset sequence: <0 3 1 1 0 1 1 20> (GPIO_ACTIVE_LOW) */\n\tgpiod_direction_output(ctx->reset_gpio, 1);\n\tusleep_range(3000, 4000);\n\tgpiod_set_value_cansleep(ctx->reset_gpio, 0);\n\tusleep_range(1000, 2000);\n\tgpiod_set_value_cansleep(ctx->reset_gpio, 1);\n\tusleep_range(1000, 2000);\n\tgpiod_set_value_cansleep(ctx->reset_gpio, 0);\n\tmsleep(20);\n}\n\nstatic const struct boe_ili97701a_rate *\nboe_ili97701a_find_rate(const struct drm_display_mode *mode)\n{\n\tunsigned int i;\n\n\tfor (i = 0; i < ARRAY_SIZE(boe_ili97701a_rates); i++)\n\t\tif (drm_mode_match(mode, &boe_ili97701a_rates[i].mode,\n\t\t\t\t   DRM_MODE_MATCH_TIMINGS | DRM_MODE_MATCH_CLOCK))\n\t\t\treturn &boe_ili97701a_rates[i];\n\n\treturn &boe_ili97701a_rates[0];\n}\n\nstatic const struct boe_ili97701a_rate *\nboe_ili97701a_get_rate(struct boe_ili97701a *ctx)\n{\n\tconst struct drm_connector_state *conn_state;\n\n\tif (!ctx->connector)\n\t\treturn &boe_ili97701a_rates[0];\n\n\tconn_state = ctx->connector->state;\n\tif (!conn_state || !conn_state->crtc || !conn_state->crtc->state)\n\t\treturn &boe_ili97701a_rates[0];\n\n\treturn boe_ili97701a_find_rate(&conn_state->crtc->state->mode);\n}\n\n/* Exact Motorola stock BOE ILI97701A v2 timing-switch DCS sequences */\nstatic void boe_ili97701a_set_rate(struct mipi_dsi_multi_context *dsi_ctx,\n\t\t\t\t   const struct boe_ili97701a_rate *rate)\n{\n\tswitch (rate->fps) {\n\tcase 144:\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0x60, 0x01);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0x53, 0x20);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xff, 0x5a, 0xa5, 0x2d);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0x84, 0x00);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xcd, 0x01);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xff, 0x5a, 0xa5, 0x24);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0x85, 0x31, 0x00);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0x86, 0x31, 0x00);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xff, 0x5a, 0xa5, 0x02);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xab, 0x20, 0x83);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\t\tbreak;\n\tcase 90:\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0x60, 0x02);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0x53, 0x20);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xff, 0x5a, 0xa5, 0x2d);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0x85, 0x00);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xcd, 0x01);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xff, 0x5a, 0xa5, 0x24);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0x85, 0x31, 0x00);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0x86, 0x31, 0x00);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xff, 0x5a, 0xa5, 0x02);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xab, 0xb0, 0x82);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\t\tbreak;\n\tcase 60:\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0x60, 0x00);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0x53, 0x20);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xff, 0x5a, 0xa5, 0x2d);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0x83, 0x01);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xf2, 0x01);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xcd, 0x01);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xff, 0x5a, 0xa5, 0x24);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0x85, 0x31, 0x00);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0x86, 0x31, 0x00);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xff, 0x5a, 0xa5, 0x02);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xab, 0xb0, 0x82);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\t\tbreak;\n\tdefault: /* 120 Hz */\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0x60, 0x00);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0x53, 0x20);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xff, 0x5a, 0xa5, 0x2d);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0x83, 0x00);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xf2, 0x00);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xcd, 0x01);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xff, 0x5a, 0xa5, 0x24);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0x85, 0x31, 0x00);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0x86, 0x31, 0x00);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xff, 0x5a, 0xa5, 0x02);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xab, 0xb0, 0x82);\n\t\tmipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\t\tbreak;\n\t}\n}\n\nstatic u16 boe_ili97701a_target_bl(struct boe_ili97701a *ctx)\n{\n\tu16 bl = ILI97701A_DEFAULT_BRIGHTNESS;\n\n\tif (ctx->panel.backlight) {\n\t\tu16 cur = backlight_get_brightness(ctx->panel.backlight);\n\n\t\tif (cur > 0)\n\t\t\tbl = cur;\n\t}\n\treturn bl;\n}\n\nstatic int boe_ili97701a_on(struct boe_ili97701a *ctx,\n\t\t\t    const struct boe_ili97701a_rate *rate)\n{\n\tstruct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };\n\tu16 bl = boe_ili97701a_target_bl(ctx);\n\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x07);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x8a, 0x01);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x8b, 0xa0, 0x21);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x81, 0x00, 0x00, 0x00, 0x00, 0x00, 0x11, 0x00, 0x00, 0xab, 0x30, 0x80, 0x0c, 0x60, 0x05, 0xa0, 0x00, 0x16, 0x02, 0xd0, 0x02, 0xd0, 0x02, 0x00, 0x02, 0x68, 0x00, 0x20, 0x02, 0x68, 0x00, 0x0a, 0x00, 0x0c, 0x04, 0x93, 0x03, 0x78, 0x18, 0x00, 0x10, 0xf0, 0x07, 0x10, 0x20, 0x00, 0x06, 0x0f, 0x0f, 0x33, 0x0e, 0x1c, 0x2a, 0x38, 0x46, 0x54, 0x62, 0x69, 0x70, 0x77, 0x79, 0x7b, 0x7d, 0x7e, 0x01, 0x02, 0x22, 0x00, 0x2a, 0x40, 0x2a, 0xbe, 0x3a, 0xfc, 0x3a, 0xfa, 0x3a, 0xf8, 0x3b, 0x38, 0x3b, 0x78, 0x3b, 0xb6, 0x4b, 0xf6, 0x4c, 0x34, 0x4c, 0x74, 0x5c, 0x74, 0x8c, 0xf4, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x07);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x8a, 0x01);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x8b, 0xa0, 0x21);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x31);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd0, 0x80);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x08);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc8, 0x62);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x21);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xa4, 0x38);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x23);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x85, 0x15);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x5e, 0x01);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x60, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x61, 0x0f);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x6d, 0x01);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x35, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x53, 0x20);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x51, 0x00, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x03);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x91);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x1e);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc0, 0x10);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc1, 0x70, 0x9c, 0xc9);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc2, 0xff, 0xff, 0xff, 0x78, 0xe5, 0x7a, 0xf0);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc5, 0x44, 0x00, 0x00, 0x44, 0x00, 0x00, 0x44, 0x00, 0x00, 0x44, 0x00, 0x00, 0x44, 0x00, 0x00, 0x42, 0x02, 0xeb, 0x21, 0x23, 0x90, 0x10, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc7, 0x55, 0xff, 0xff, 0x55, 0xff, 0xff, 0x54, 0x10, 0xff, 0x43, 0x80, 0x80, 0x44, 0x00, 0x00, 0x33, 0x90, 0x6b, 0x32, 0x0c, 0xae, 0x20, 0x50, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc8, 0x44, 0x00, 0x00, 0x44, 0x00, 0x00, 0x14, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc9, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xca, 0xdd, 0xdd, 0xdc, 0xdd, 0xe2, 0xe2, 0xf2, 0xfd, 0xf8, 0xf8, 0xf2, 0xfb, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xcb, 0xe4, 0xe4, 0xe1, 0xe4, 0xe6, 0xe7, 0xf6, 0xff, 0xfb, 0xfb, 0xeb, 0xf0, 0xf2, 0xff, 0xfe, 0xfb, 0xff, 0xf9, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xcc, 0xd3, 0xd3, 0xd1, 0xd4, 0xda, 0xdb, 0xf1, 0xff, 0xf9, 0xf9, 0xe9, 0xed, 0xef, 0xf1, 0xf4, 0xf5, 0xf4, 0xf4, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x24);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x80, 0x0e);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x81, 0x11);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x84, 0x1f);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x95, 0xff);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x96, 0x0b);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x97, 0x40);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x98, 0x02);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x99, 0xd0);\n\n\tboe_ili97701a_set_rate(&dsi_ctx, rate);\n\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x08);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd2, 0x01);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd3, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd4, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xed, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xee, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x2d);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x97, 0x03);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb1, 0x03);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x98, 0x03, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x99, 0x05, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x9a, 0x0b, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x9b, 0x17, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xa0, 0x00, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xa1, 0x01, 0x02);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x08);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf5, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf6, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xf7, 0x00);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x2d);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xce, 0x55);\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\tmipi_dsi_dcs_exit_sleep_mode_multi(&dsi_ctx);\n\tmipi_dsi_msleep(&dsi_ctx, 120);\n\tmipi_dsi_dcs_set_display_on_multi(&dsi_ctx);\n\tmipi_dsi_msleep(&dsi_ctx, 20);\n\tmipi_dsi_dcs_write_var_seq_multi(&dsi_ctx, 0x51, (bl >> 8) & 0xff, bl & 0xff);\n\n\treturn dsi_ctx.accum_err;\n}\n\nstatic int boe_ili97701a_prepare(struct drm_panel *panel)\n{\n\tstruct boe_ili97701a *ctx = to_boe_ili97701a(panel);\n\tstruct device *dev = &ctx->dsi->dev;\n\tconst struct boe_ili97701a_rate *rate = boe_ili97701a_get_rate(ctx);\n\tstruct drm_dsc_picture_parameter_set pps;\n\tu8 pwr = 0, bl_reg[2] = { 0, 0 }, id[3] = { 0, 0, 0 };\n\tssize_t r;\n\tint ret;\n\n\tret = boe_ili97701a_power_on(ctx);\n\tif (ret) {\n\t\tdev_err(dev, "failed to power on panel: %d\\n", ret);\n\t\treturn ret;\n\t}\n\n\tctx->dsi->mode_flags |= MIPI_DSI_MODE_LPM;\n\n\tif (!ctx->boot_checked) {\n\t\tctx->boot_checked = true;\n\t\tr = mipi_dsi_dcs_read(ctx->dsi, MIPI_DCS_GET_POWER_MODE, &pwr, 1);\n\t\tmipi_dsi_dcs_read(ctx->dsi, MIPI_DCS_GET_DISPLAY_BRIGHTNESS, bl_reg, 2);\n\t\tmipi_dsi_dcs_read(ctx->dsi, 0xda, &id[0], 1);\n\t\tmipi_dsi_dcs_read(ctx->dsi, 0xdb, &id[1], 1);\n\t\tmipi_dsi_dcs_read(ctx->dsi, 0xdc, &id[2], 1);\n\t\tdev_info(dev, "BOE boot probe: pwr=0x%02x bl=0x%02x%02x id=%02x.%02x.%02x (r=%zd) rate=%uHz\\n",\n\t\t\t pwr, bl_reg[0], bl_reg[1], id[0], id[1], id[2], r, rate->fps);\n\t\tif (r >= 0 && pwr == 0x9c) {\n\t\t\tdev_info(dev, "BOE panel already lit by bootloader (0x9c), keeping live\\n");\n\t\t\tctx->boot_live = true;\n\t\t\tif (rate->fps != 120) {\n\t\t\t\tstruct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };\n\n\t\t\t\tboe_ili97701a_set_rate(&dsi_ctx, rate);\n\t\t\t}\n\t\t\tctx->dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;\n\t\t\treturn 0;\n\t\t}\n\t} else if (ctx->boot_live) {\n\t\tstruct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };\n\t\tu16 bl = boe_ili97701a_target_bl(ctx);\n\n\t\tdev_info(dev, "BOE wake/modeset -> %u Hz\\n", rate->fps);\n\t\tboe_ili97701a_set_rate(&dsi_ctx, rate);\n\t\tmipi_dsi_dcs_exit_sleep_mode_multi(&dsi_ctx);\n\t\tmipi_dsi_msleep(&dsi_ctx, 120);\n\t\tmipi_dsi_dcs_set_display_on_multi(&dsi_ctx);\n\t\tmipi_dsi_msleep(&dsi_ctx, 20);\n\t\tmipi_dsi_dcs_write_var_seq_multi(&dsi_ctx, 0x51, (bl >> 8) & 0xff, bl & 0xff);\n\t\tctx->dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;\n\t\treturn dsi_ctx.accum_err;\n\t}\n\n\tboe_ili97701a_reset(ctx);\n\n\tret = boe_ili97701a_on(ctx, rate);\n\tif (ret) {\n\t\tdev_err(dev, "failed to initialize panel: %d\\n", ret);\n\t\tgoto err_power_off;\n\t}\n\n\tdrm_dsc_pps_payload_pack(&pps, &ctx->dsc);\n\tret = mipi_dsi_picture_parameter_set(ctx->dsi, &pps);\n\tif (ret) {\n\t\tdev_err(dev, "failed to transmit PPS: %d\\n", ret);\n\t\tgoto err_power_off;\n\t}\n\n\tr = mipi_dsi_dcs_read(ctx->dsi, MIPI_DCS_GET_POWER_MODE, &pwr, 1);\n\tmipi_dsi_dcs_read(ctx->dsi, MIPI_DCS_GET_DISPLAY_BRIGHTNESS, bl_reg, 2);\n\tdev_info(dev, "BOE post-init: pwr=0x%02x bl=0x%02x%02x (r=%zd) rate=%uHz\\n",\n\t\t pwr, bl_reg[0], bl_reg[1], r, rate->fps);\n\n\tctx->dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;\n\treturn 0;\n\nerr_power_off:\n\tctx->dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;\n\tgpiod_set_value_cansleep(ctx->reset_gpio, 1);\n\tboe_ili97701a_power_off(ctx);\n\treturn ret;\n}\n\nstatic int boe_ili97701a_disable(struct drm_panel *panel)\n{\n\tstruct boe_ili97701a *ctx = to_boe_ili97701a(panel);\n\tstruct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };\n\n\tif (!ctx->powered)\n\t\treturn 0;\n\n\tmipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x5a, 0xa5, 0x00);\n\tmipi_dsi_dcs_set_display_off_multi(&dsi_ctx);\n\tmipi_dsi_msleep(&dsi_ctx, 20);\n\n\treturn dsi_ctx.accum_err;\n}\n\nstatic int boe_ili97701a_unprepare(struct drm_panel *panel)\n{\n\tstruct boe_ili97701a *ctx = to_boe_ili97701a(panel);\n\tstruct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };\n\n\tif (!ctx->powered)\n\t\treturn 0;\n\n\tmipi_dsi_dcs_enter_sleep_mode_multi(&dsi_ctx);\n\tmipi_dsi_msleep(&dsi_ctx, 190);\n\tif (dsi_ctx.accum_err)\n\t\tdev_err(&ctx->dsi->dev, "failed to enter sleep mode: %d\\n",\n\t\t\tdsi_ctx.accum_err);\n\n\tif (ctx->boot_live)\n\t\treturn 0;\n\n\tgpiod_set_value_cansleep(ctx->reset_gpio, 1);\n\tboe_ili97701a_power_off(ctx);\n\treturn 0;\n}\n\nstatic int boe_ili97701a_set_refresh(struct drm_panel *panel,\n\t\t\t\t     const struct drm_display_mode *mode)\n{\n\tstruct boe_ili97701a *ctx = to_boe_ili97701a(panel);\n\tstruct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };\n\tconst struct boe_ili97701a_rate *rate = boe_ili97701a_find_rate(mode);\n\n\tif (!ctx->panel.prepared)\n\t\treturn -ENODEV;\n\n\tboe_ili97701a_set_rate(&dsi_ctx, rate);\n\treturn dsi_ctx.accum_err;\n}\n\n/* 120 <-> 60 Hz share the exact 1.234 GHz DSI bitclk (seamless); 144/90 Hz re-lock PLL */\nstatic bool boe_ili97701a_can_set_refresh(struct drm_panel *panel,\n\t\t\t\t\t  const struct drm_display_mode *old,\n\t\t\t\t\t  const struct drm_display_mode *new)\n{\n\tint old_hz = drm_mode_vrefresh(old);\n\tint new_hz = drm_mode_vrefresh(new);\n\n\treturn (old_hz == 60 || old_hz == 120) &&\n\t       (new_hz == 60 || new_hz == 120);\n}\n\nstatic int boe_ili97701a_get_modes(struct drm_panel *panel,\n\t\t\t\t   struct drm_connector *connector)\n{\n\tstruct boe_ili97701a *ctx = to_boe_ili97701a(panel);\n\tstruct drm_display_mode *mode;\n\tunsigned int i;\n\n\tctx->connector = connector;\n\n\tfor (i = 0; i < ARRAY_SIZE(boe_ili97701a_rates); i++) {\n\t\tmode = drm_mode_duplicate(connector->dev, &boe_ili97701a_rates[i].mode);\n\t\tif (!mode)\n\t\t\treturn -ENOMEM;\n\n\t\tif (i == 0)\n\t\t\tmode->type |= DRM_MODE_TYPE_PREFERRED;\n\n\t\tdrm_mode_set_name(mode);\n\t\tdrm_mode_probed_add(connector, mode);\n\t}\n\n\tconnector->display_info.width_mm = 72;\n\tconnector->display_info.height_mm = 157;\n\n\treturn ARRAY_SIZE(boe_ili97701a_rates);\n}\n\nstatic const struct drm_panel_funcs boe_ili97701a_panel_funcs = {\n\t.prepare = boe_ili97701a_prepare,\n\t.disable = boe_ili97701a_disable,\n\t.unprepare = boe_ili97701a_unprepare,\n\t.get_modes = boe_ili97701a_get_modes,\n\t.set_refresh = boe_ili97701a_set_refresh,\n\t.can_set_refresh = boe_ili97701a_can_set_refresh,\n};\n\nstatic int boe_ili97701a_bl_update_status(struct backlight_device *bl)\n{\n\tstruct mipi_dsi_device *dsi = bl_get_data(bl);\n\tstruct boe_ili97701a *ctx = mipi_dsi_get_drvdata(dsi);\n\tu16 brightness = backlight_get_brightness(bl);\n\n\tif (!ctx->panel.prepared)\n\t\treturn 0;\n\n\treturn mipi_dsi_dcs_set_display_brightness_large(dsi, brightness);\n}\n\nstatic const struct backlight_ops boe_ili97701a_bl_ops = {\n\t.update_status = boe_ili97701a_bl_update_status,\n};\n\nstatic struct backlight_device *\nboe_ili97701a_create_backlight(struct mipi_dsi_device *dsi)\n{\n\tstruct device *dev = &dsi->dev;\n\tconst struct backlight_properties props = {\n\t\t.type = BACKLIGHT_RAW,\n\t\t.brightness = ILI97701A_DEFAULT_BRIGHTNESS,\n\t\t.max_brightness = ILI97701A_MAX_BRIGHTNESS,\n\t};\n\n\treturn devm_backlight_device_register(dev, dev_name(dev), dev, dsi,\n\t\t\t\t\t      &boe_ili97701a_bl_ops, &props);\n}\n\nstatic int boe_ili97701a_probe(struct mipi_dsi_device *dsi)\n{\n\tstruct device *dev = &dsi->dev;\n\tstruct boe_ili97701a *ctx;\n\tint ret;\n\n\tctx = devm_drm_panel_alloc(dev, struct boe_ili97701a, panel,\n\t\t\t\t   &boe_ili97701a_panel_funcs,\n\t\t\t\t   DRM_MODE_CONNECTOR_DSI);\n\tif (IS_ERR(ctx))\n\t\treturn PTR_ERR(ctx);\n\n\tret = devm_regulator_bulk_get_const(dev, ARRAY_SIZE(boe_ili97701a_supplies),\n\t\t\t\t\t    boe_ili97701a_supplies, &ctx->supplies);\n\tif (ret)\n\t\treturn dev_err_probe(dev, ret, "failed to get supplies\\n");\n\n\tctx->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_ASIS);\n\tif (IS_ERR(ctx->reset_gpio))\n\t\treturn dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),\n\t\t\t\t     "failed to get reset-gpios\\n");\n\n\tctx->dsi = dsi;\n\tmipi_dsi_set_drvdata(dsi, ctx);\n\n\tdsi->lanes = 4;\n\tdsi->format = MIPI_DSI_FMT_RGB101010;\n\tdsi->mode_flags = MIPI_DSI_MODE_DSC_ALL_SLICES_IN_PKT | MIPI_DSI_MODE_DSC_TABLE_E5;\n\n\tctx->panel.prepare_prev_first = true;\n\n\tctx->panel.backlight = boe_ili97701a_create_backlight(dsi);\n\tif (IS_ERR(ctx->panel.backlight))\n\t\treturn dev_err_probe(dev, PTR_ERR(ctx->panel.backlight),\n\t\t\t\t     "failed to create backlight\\n");\n\n\tctx->dsc.dsc_version_major = 1;\n\tctx->dsc.dsc_version_minor = 1;\n\tctx->dsc.slice_height = 22;\n\tctx->dsc.slice_width = 720;\n\tctx->dsc.slice_count = 2;\n\tctx->dsc.bits_per_component = 10;\n\tctx->dsc.bits_per_pixel = 8 << 4;\n\tctx->dsc.block_pred_enable = true;\n\tdsi->dsc = &ctx->dsc;\n\n\tret = devm_drm_panel_add(dev, &ctx->panel);\n\tif (ret)\n\t\treturn ret;\n\n\tret = devm_mipi_dsi_attach(dev, dsi);\n\tif (ret)\n\t\treturn dev_err_probe(dev, ret, "failed to attach to DSI host\\n");\n\n\treturn 0;\n}\n\nstatic const struct of_device_id boe_ili97701a_of_match[] = {\n\t{ .compatible = "boe,ili97701a" },\n\t{ /* sentinel */ }\n};\nMODULE_DEVICE_TABLE(of, boe_ili97701a_of_match);\n\nstatic struct mipi_dsi_driver boe_ili97701a_driver = {\n\t.probe = boe_ili97701a_probe,\n\t.driver = {\n\t\t.name = "panel-boe-ili97701a",\n\t\t.of_match_table = boe_ili97701a_of_match,\n\t},\n};\nmodule_mipi_dsi_driver(boe_ili97701a_driver);\n\nMODULE_DESCRIPTION("DRM driver for BOE ILI97701A 1440x3168 DSC panel");\nMODULE_LICENSE("GPL");\n'
 PANEL_BOE_C.write_text(PANEL_BOE_SRC, encoding="utf-8")
 print("[fix_avr] wrote: drivers/gpu/drm/panel/panel-boe-ili97701a.c")
 
@@ -3578,6 +3596,7 @@ CONFIG_EROFS_FS_ZIP_DEFLATE=y
 CONFIG_EROFS_FS_ZIP_ZSTD=y
 CONFIG_SPI_QCOM_GENI=y
 CONFIG_TOUCHSCREEN_GOODIX_BERLIN_SPI=y
+CONFIG_TOUCHSCREEN_GOODIX_THP=y
 CONFIG_DRM_MSM_KMS=y
 CONFIG_DRM_MSM_MDSS=y
 CONFIG_DRM_MSM_DPU=y
@@ -3757,4 +3776,1607 @@ OLD_AW_CID = "\taw_dev->chip_id = AW88261_CHIP_ID;\n"
 NEW_AW_CID = "\taw_dev->chip_id = chip_id;\n"
 replace_once(AW88261, OLD_AW_CID, NEW_AW_CID, "aw88261.c chip_id from read chip id")
 
-print("[fix_avr] all Stage 1+2+3+4+5+6 fixes applied successfully")
+
+# --- fix47: Port Motorola Goodix THP driver (/dev/thp + /dev/input_agent + failsafe) ---
+THP_H = GOODIX_THP_DIR / "goodix_thp.h"
+THP_SPI_C = GOODIX_THP_DIR / "goodix_thp_spi.c"
+THP_C = GOODIX_THP_DIR / "goodix_thp.c"
+
+(GOODIX_THP_DIR / "Kconfig").write_text("""# SPDX-License-Identifier: GPL-2.0-only
+config TOUCHSCREEN_GOODIX_THP
+\ttristate "Goodix THP (Touch Host Processing) SPI touchscreen"
+\tdepends on SPI_MASTER
+\tdepends on DRM || !DRM
+\thelp
+\t  Goodix GT9916K THP driver exposing /dev/thp and /dev/input_agent
+\t  for stock odm_tsc + libgdix_tsc.so with kernel fallback solver.
+""", encoding="utf-8")
+
+(GOODIX_THP_DIR / "Makefile").write_text("""# SPDX-License-Identifier: GPL-2.0-only
+obj-$(CONFIG_TOUCHSCREEN_GOODIX_THP) += goodix_thp_drv.o
+goodix_thp_drv-y := goodix_thp_spi.o goodix_thp.o
+""", encoding="utf-8")
+
+(GOODIX_THP_DIR / "goodix_thp_fb.h").write_text("""// SPDX-License-Identifier: GPL-2.0-only
+#ifndef _GOODIX_THP_FB_H_
+#define _GOODIX_THP_FB_H_
+
+#define GOODIX_FB_DRV           17
+#define GOODIX_FB_SEN           38
+#define GOODIX_FB_MUT_N         (GOODIX_FB_DRV * GOODIX_FB_SEN)
+#define GOODIX_FB_MUT_W0        10
+#define GOODIX_FB_TX_W0         659
+#define GOODIX_FB_RX_W0         676
+#define GOODIX_FB_READ_WORDS    (GOODIX_FB_RX_W0 + GOODIX_FB_SEN)
+#define GOODIX_FB_READ_BYTES    (GOODIX_FB_READ_WORDS * 2)
+#define GOODIX_FB_FRAME_LEN     1872
+#define GOODIX_FB_CAL_SKIP      12
+#define GOODIX_FB_CAL_FRAMES    9
+#define GOODIX_FB_MAX_SLOTS     5
+#define GOODIX_FB_WEIGHT_FLOOR  16
+#define GOODIX_FB_TAP_LOCK_SQ   (14 * 14)
+#define GOODIX_FB_MISS_REL      2
+#define GOODIX_FB_REBOUND_NS    (15LL * NSEC_PER_MSEC)
+#define GOODIX_FB_REBOUND_SQ    (120 * 120)
+#define REPORT_RATE_CMD_360HZ   0x9D02
+#define REPORT_RATE_CMD_130HZ   0x9D03
+
+struct goodix_fb_state {
+\tbool ready, calibrated;
+\tint cal_skip, cal_count, bad_frames, shift_frames, quiet_frames, up_cnt;
+\tu16 last_fc;
+\tu8 *raw_buf;
+\ts16 *diff, *cal_mut, *cal_tx, *cal_rx;
+\ts32 *base_mut, *base_tx, *base_rx;
+\tstruct { bool active, dragging; int x, y, down_x, down_y, maj, peak_v, max_peak, miss; } slots[GOODIX_FB_MAX_SLOTS];
+\tstruct { ktime_t ts; int x, y; } recent_ups[GOODIX_FB_MAX_SLOTS];
+\tstruct { int v, r, c; } peaks[32];
+};
+
+static void goodix_fb_sort_s16(s16 *arr, int n)
+{
+\tint i, j;
+
+\tfor (i = 1; i < n; i++) {
+\t\ts16 key = arr[i];
+
+\t\tfor (j = i - 1; j >= 0 && arr[j] > key; j--)
+\t\t\tarr[j + 1] = arr[j];
+\t\tarr[j + 1] = key;
+\t}
+}
+
+static void goodix_thp_fb_recal(struct goodix_thp_core *cd)
+{
+\tif (!cd->fb)
+\t\treturn;
+\tmemset(cd->fb->slots, 0, sizeof(cd->fb->slots));
+\tcd->fb->up_cnt = 0;
+\tif (cd->input_dev)
+\t\tgoodix_thp_force_release_all(cd);
+\tcd->fb->calibrated = false;
+\tcd->fb->cal_skip = 0;
+\tcd->fb->cal_count = 0;
+\tcd->fb->bad_frames = 0;
+\tcd->fb->shift_frames = 0;
+\tcd->fb->quiet_frames = 0;
+\tcd->fb->last_fc = 0xffff;
+}
+
+static int goodix_thp_fb_init(struct goodix_thp_core *cd)
+{
+\tstruct goodix_thp_board_data *bd = &cd->ts_dev->board_data;
+\tstruct device *dev = &cd->pdev->dev;
+\tstruct goodix_fb_state *fb;
+
+\tif (bd->fb_drv_num != GOODIX_FB_DRV || bd->fb_sen_num != GOODIX_FB_SEN ||
+\t    bd->fb_frame_addr < 0x10000)
+\t\treturn 0;
+
+\tfb = devm_kzalloc(dev, sizeof(*fb), GFP_KERNEL);
+\tif (!fb)
+\t\treturn -ENOMEM;
+\tfb->raw_buf = devm_kzalloc(dev, GOODIX_FB_READ_BYTES, GFP_KERNEL);
+\tfb->diff = devm_kcalloc(dev, GOODIX_FB_MUT_N, sizeof(s16), GFP_KERNEL);
+\tfb->base_mut = devm_kcalloc(dev, GOODIX_FB_MUT_N, sizeof(s32), GFP_KERNEL);
+\tfb->base_tx = devm_kcalloc(dev, GOODIX_FB_DRV, sizeof(s32), GFP_KERNEL);
+\tfb->base_rx = devm_kcalloc(dev, GOODIX_FB_SEN, sizeof(s32), GFP_KERNEL);
+\tfb->cal_mut = devm_kcalloc(dev, GOODIX_FB_CAL_FRAMES * GOODIX_FB_MUT_N, sizeof(s16), GFP_KERNEL);
+\tfb->cal_tx = devm_kcalloc(dev, GOODIX_FB_CAL_FRAMES * GOODIX_FB_DRV, sizeof(s16), GFP_KERNEL);
+\tfb->cal_rx = devm_kcalloc(dev, GOODIX_FB_CAL_FRAMES * GOODIX_FB_SEN, sizeof(s16), GFP_KERNEL);
+\tif (!fb->raw_buf || !fb->diff || !fb->base_mut || !fb->base_tx ||
+\t    !fb->base_rx || !fb->cal_mut || !fb->cal_tx || !fb->cal_rx)
+\t\treturn -ENOMEM;
+
+\tfb->ready = true;
+\tcd->fb = fb;
+\tgoodix_thp_fb_recal(cd);
+\tts_info(cd->ts_dev->dev, "GT9916K zero-brick fallback ready (frame=0x%x)", bd->fb_frame_addr);
+\treturn 0;
+}
+
+static void goodix_thp_fb_handle_irq(struct goodix_thp_core *cd)
+{
+\tstruct thp_ts_device *ts_dev = cd->ts_dev;
+\tstruct goodix_thp_board_data *bd = &ts_dev->board_data;
+\tstruct goodix_fb_state *fb = cd->fb;
+\tstruct { int px, py, maj, peak_v, pr, pc; } pts[GOODIX_FB_MAX_SLOTS];
+\tint tx_rise[GOODIX_FB_DRV], rx_rise[GOODIX_FB_SEN];
+\tbool used_pts[GOODIX_FB_MAX_SLOTS] = { false };
+\tu8 *buf;
+\tu16 fc, flen;
+\tint i, r, c, nr, nc, k, si, j, max_d = -32768, neg_c = 0, pos_c = 0;
+\tint active_cnt = 0, peak_cnt = 0, pt_cnt = 0, down_cnt = 0, th_scan;
+\tint out_max_x = bd->panel_max_x ? (int)bd->panel_max_x - 1 : 23039;
+\tint out_max_y = bd->panel_max_y ? (int)bd->panel_max_y - 1 : 50687;
+\tktime_t now;
+
+\tif (!fb || !fb->ready || !bd->fb_frame_addr)
+\t\treturn;
+\tbuf = fb->raw_buf;
+\tif (ts_dev->hw_ops->read(ts_dev, bd->fb_frame_addr, buf, GOODIX_FB_READ_BYTES) < 0)
+\t\treturn;
+\tfc = get_unaligned_le16(&buf[4]);
+\tflen = get_unaligned_le16(&buf[6]);
+\tif (flen != GOODIX_FB_FRAME_LEN) {
+\t\tif (++fb->bad_frames >= 40) {
+\t\t\tgoodix_thp_fb_recal(cd);
+\t\t\tts_dev->hw_ops->reset(ts_dev, 80);
+\t\t}
+\t\treturn;
+\t}
+\tfb->bad_frames = 0;
+\tif (fc == fb->last_fc)
+\t\treturn;
+\tfb->last_fc = fc;
+
+\tif (!fb->calibrated) {
+\t\tif (fb->cal_skip < GOODIX_FB_CAL_SKIP) {
+\t\t\tfb->cal_skip++;
+\t\t\treturn;
+\t\t}
+\t\tk = fb->cal_count++;
+\t\tfor (i = 0; i < GOODIX_FB_MUT_N; i++)
+\t\t\tfb->cal_mut[i * GOODIX_FB_CAL_FRAMES + k] = (s16)get_unaligned_le16(&buf[(GOODIX_FB_MUT_W0 + i) * 2]);
+\t\tfor (i = 0; i < GOODIX_FB_DRV; i++)
+\t\t\tfb->cal_tx[i * GOODIX_FB_CAL_FRAMES + k] = (s16)get_unaligned_le16(&buf[(GOODIX_FB_TX_W0 + i) * 2]);
+\t\tfor (i = 0; i < GOODIX_FB_SEN; i++)
+\t\t\tfb->cal_rx[i * GOODIX_FB_CAL_FRAMES + k] = (s16)get_unaligned_le16(&buf[(GOODIX_FB_RX_W0 + i) * 2]);
+\t\tif (fb->cal_count < GOODIX_FB_CAL_FRAMES)
+\t\t\treturn;
+\t\tfor (i = 0; i < GOODIX_FB_MUT_N; i++) {
+\t\t\tgoodix_fb_sort_s16(&fb->cal_mut[i * GOODIX_FB_CAL_FRAMES], GOODIX_FB_CAL_FRAMES);
+\t\t\tfb->base_mut[i] = (s32)fb->cal_mut[i * GOODIX_FB_CAL_FRAMES + 6] << 8;
+\t\t}
+\t\tfor (i = 0; i < GOODIX_FB_DRV; i++) {
+\t\t\tgoodix_fb_sort_s16(&fb->cal_tx[i * GOODIX_FB_CAL_FRAMES], GOODIX_FB_CAL_FRAMES);
+\t\t\tfb->base_tx[i] = (s32)fb->cal_tx[i * GOODIX_FB_CAL_FRAMES + 3] << 8;
+\t\t}
+\t\tfor (i = 0; i < GOODIX_FB_SEN; i++) {
+\t\t\tgoodix_fb_sort_s16(&fb->cal_rx[i * GOODIX_FB_CAL_FRAMES], GOODIX_FB_CAL_FRAMES);
+\t\t\tfb->base_rx[i] = (s32)fb->cal_rx[i * GOODIX_FB_CAL_FRAMES + 3] << 8;
+\t\t}
+\t\tfb->calibrated = true;
+\t\tts_info(ts_dev->dev, "fallback baseline calibrated");
+\t\treturn;
+\t}
+
+\tfor (i = 0; i < GOODIX_FB_MUT_N; i++) {
+\t\ts16 cur = (s16)get_unaligned_le16(&buf[(GOODIX_FB_MUT_W0 + i) * 2]);
+\t\tint d = (fb->base_mut[i] >> 8) - cur;
+
+\t\tfb->diff[i] = (s16)clamp_t(int, d, -32768, 32767);
+\t\tif (d > max_d)
+\t\t\tmax_d = d;
+\t\tif (d < -25)
+\t\t\tneg_c++;
+\t\telse if (d > 25)
+\t\t\tpos_c++;
+\t}
+\tif (neg_c > 320 || pos_c > 320) {
+\t\tif (++fb->shift_frames >= 8) {
+\t\t\tgoodix_thp_fb_recal(cd);
+\t\t\treturn;
+\t\t}
+\t} else {
+\t\tfb->shift_frames = 0;
+\t}
+\tfor (i = 0; i < GOODIX_FB_DRV; i++)
+\t\ttx_rise[i] = (s16)get_unaligned_le16(&buf[(GOODIX_FB_TX_W0 + i) * 2]) - (fb->base_tx[i] >> 8);
+\tfor (i = 0; i < GOODIX_FB_SEN; i++)
+\t\trx_rise[i] = (s16)get_unaligned_le16(&buf[(GOODIX_FB_RX_W0 + i) * 2]) - (fb->base_rx[i] >> 8);
+
+\tfor (si = 0; si < GOODIX_FB_MAX_SLOTS; si++)
+\t\tif (fb->slots[si].active)
+\t\t\tactive_cnt++;
+\tth_scan = active_cnt ? 35 : 42;
+
+\tif (max_d >= th_scan) {
+\t\tfor (r = 0; r < GOODIX_FB_DRV; r++) {
+\t\t\tfor (c = 0; c < GOODIX_FB_SEN; c++) {
+\t\t\t\tint v = fb->diff[r * GOODIX_FB_SEN + c];
+\t\t\t\tbool is_max = true;
+
+\t\t\t\tif (v < th_scan)
+\t\t\t\t\tcontinue;
+\t\t\t\tfor (nr = max(0, r - 1); nr <= min(GOODIX_FB_DRV - 1, r + 1) && is_max; nr++)
+\t\t\t\t\tfor (nc = max(0, c - 1); nc <= min(GOODIX_FB_SEN - 1, c + 1); nc++)
+\t\t\t\t\t\tif ((nr != r || nc != c) &&
+\t\t\t\t\t\t    (fb->diff[nr * GOODIX_FB_SEN + nc] > v ||
+\t\t\t\t\t\t     (fb->diff[nr * GOODIX_FB_SEN + nc] == v && (nr < r || (nr == r && nc < c))))) {
+\t\t\t\t\t\t\tis_max = false;
+\t\t\t\t\t\t\tbreak;
+\t\t\t\t\t\t}
+\t\t\t\tif (is_max && peak_cnt < 32) {
+\t\t\t\t\tfb->peaks[peak_cnt].v = v;
+\t\t\t\t\tfb->peaks[peak_cnt].r = r;
+\t\t\t\t\tfb->peaks[peak_cnt].c = c;
+\t\t\t\t\tpeak_cnt++;
+\t\t\t\t}
+\t\t\t}
+\t\t}
+\t\tfor (i = 0; i < peak_cnt - 1; i++)
+\t\t\tfor (j = i + 1; j < peak_cnt; j++)
+\t\t\t\tif (fb->peaks[j].v > fb->peaks[i].v)
+\t\t\t\t\tswap(fb->peaks[i], fb->peaks[j]);
+
+\t\tfor (k = 0; k < peak_cnt && pt_cnt < GOODIX_FB_MAX_SLOTS; k++) {
+\t\t\tint v = fb->peaks[k].v, pr = fb->peaks[k].r, pc = fb->peaks[k].c;
+\t\t\ts64 sum9 = 0, wsum = 0, rsum = 0, csum = 0;
+\t\t\tint px, py, cells = 0, tx_loc = -32768, rx_loc = -32768;
+\t\t\tbool merged = false;
+\t\t\tbool is_edge = (pr == 0 || pr == GOODIX_FB_DRV - 1 || pc == 0 || pc >= GOODIX_FB_SEN - 2);
+
+\t\t\tfor (j = 0; j < pt_cnt; j++)
+\t\t\t\tif (abs(pr - pts[j].pr) <= 2 && abs(pc - pts[j].pc) <= 2)
+\t\t\t\t\tmerged = true;
+\t\t\tif (merged)
+\t\t\t\tcontinue;
+\t\t\tfor (nr = max(0, pr - 1); nr <= min(GOODIX_FB_DRV - 1, pr + 1); nr++) {
+\t\t\t\tfor (nc = max(0, pc - 1); nc <= min(GOODIX_FB_SEN - 1, pc + 1); nc++) {
+\t\t\t\t\tint dv = fb->diff[nr * GOODIX_FB_SEN + nc];
+
+\t\t\t\t\tcells++;
+\t\t\t\t\tif (dv > 0)
+\t\t\t\t\t\tsum9 += dv;
+\t\t\t\t\tif (dv > GOODIX_FB_WEIGHT_FLOOR) {
+\t\t\t\t\t\tu32 d0 = (u32)(dv - GOODIX_FB_WEIGHT_FLOOR);
+\t\t\t\t\t\ts64 w = (s64)d0 * (s64)int_sqrt(d0 << 4);
+
+\t\t\t\t\t\twsum += w;
+\t\t\t\t\t\trsum += (s64)nr * w;
+\t\t\t\t\t\tcsum += (s64)nc * w;
+\t\t\t\t\t}
+\t\t\t\t}
+\t\t\t}
+\t\t\tif (wsum <= 0)
+\t\t\t\tcontinue;
+\t\t\tif (cells > 0 && cells < 9)
+\t\t\t\tsum9 = sum9 * 9 / cells;
+\t\t\tfor (nr = max(0, pr - 2); nr <= min(GOODIX_FB_DRV - 1, pr + 2); nr++)
+\t\t\t\tif (tx_rise[nr] > tx_loc)
+\t\t\t\t\ttx_loc = tx_rise[nr];
+\t\t\tfor (nc = max(0, pc - 2); nc <= min(GOODIX_FB_SEN - 1, pc + 2); nc++)
+\t\t\t\tif (rx_rise[nc] > rx_loc)
+\t\t\t\t\trx_loc = rx_rise[nc];
+\t\t\tif (!((v >= 55 && sum9 >= 130 && (tx_loc >= 22 || rx_loc >= 22)) ||
+\t\t\t      (is_edge && v >= 36 && sum9 >= 85 && (tx_loc >= 12 || rx_loc >= 12))))
+\t\t\t\tcontinue;
+\t\t\tpx = clamp_t(int, (int)div64_s64(2 * rsum * 1439LL + (s64)(GOODIX_FB_DRV - 1) * wsum,
+\t\t\t\t\t\t\t 2LL * (GOODIX_FB_DRV - 1) * wsum), 0, 1439);
+\t\t\tpy = clamp_t(int, (int)div64_s64(2 * csum * 3167LL + (s64)(GOODIX_FB_SEN - 1) * wsum,
+\t\t\t\t\t\t\t 2LL * (GOODIX_FB_SEN - 1) * wsum), 0, 3167);
+\t\t\tpts[pt_cnt].px = px;
+\t\t\tpts[pt_cnt].py = py;
+\t\t\tpts[pt_cnt].maj = clamp_t(int, v / 3, 10, 255);
+\t\t\tpts[pt_cnt].peak_v = v;
+\t\t\tpts[pt_cnt].pr = pr;
+\t\t\tpts[pt_cnt].pc = pc;
+\t\t\tpt_cnt++;
+\t\t}
+\t}
+
+\tif (!pt_cnt && !active_cnt) {
+\t\tif (fb->quiet_frames < 1000)
+\t\t\tfb->quiet_frames++;
+\t\tfor (i = 0; i < GOODIX_FB_MUT_N; i++) {
+\t\t\ts16 cur = (s16)get_unaligned_le16(&buf[(GOODIX_FB_MUT_W0 + i) * 2]);
+\t\t\ts32 delta = ((s32)cur << 8) - fb->base_mut[i];
+\t\t\tint d = fb->diff[i];
+
+\t\t\tif (d < -12)
+\t\t\t\tfb->base_mut[i] += delta >> 4;
+\t\t\telse if (d < 35)
+\t\t\t\tfb->base_mut[i] += delta >> 7;
+\t\t\telse if (fb->quiet_frames >= 45)
+\t\t\t\tfb->base_mut[i] += delta >> 6;
+\t\t}
+\t} else {
+\t\tfb->quiet_frames = 0;
+\t}
+
+\tnow = ktime_get();
+\tfor (k = 0, i = 0; i < fb->up_cnt; i++)
+\t\tif (ktime_to_ns(ktime_sub(now, fb->recent_ups[i].ts)) < GOODIX_FB_REBOUND_NS)
+\t\t\tfb->recent_ups[k++] = fb->recent_ups[i];
+\tfb->up_cnt = k;
+
+\tfor (si = 0; si < GOODIX_FB_MAX_SLOTS; si++) {
+\t\tint best_j = -1;
+\t\ts64 best_dsq;
+
+\t\tif (!fb->slots[si].active)
+\t\t\tcontinue;
+\t\tbest_dsq = fb->slots[si].dragging ? (220LL * 220LL) : (120LL * 120LL);
+\t\tfor (j = 0; j < pt_cnt; j++) {
+\t\t\ts64 dx, dy, dsq;
+
+\t\t\tif (used_pts[j])
+\t\t\t\tcontinue;
+\t\t\tdx = pts[j].px - fb->slots[si].x;
+\t\t\tdy = pts[j].py - fb->slots[si].y;
+\t\t\tdsq = dx * dx + dy * dy;
+\t\t\tif (dsq < best_dsq) {
+\t\t\t\tbest_dsq = dsq;
+\t\t\t\tbest_j = j;
+\t\t\t}
+\t\t}
+\t\tif (best_j >= 0) {
+\t\t\tint px = pts[best_j].px, py = pts[best_j].py, pv = pts[best_j].peak_v;
+
+\t\t\tused_pts[best_j] = true;
+\t\t\tif (pv > fb->slots[si].max_peak)
+\t\t\t\tfb->slots[si].max_peak = pv;
+\t\t\tfb->slots[si].peak_v = pv;
+\t\t\tif (!fb->slots[si].dragging) {
+\t\t\t\ts64 dx = px - fb->slots[si].down_x, dy = py - fb->slots[si].down_y;
+
+\t\t\t\tif (dx * dx + dy * dy < GOODIX_FB_TAP_LOCK_SQ) {
+\t\t\t\t\tpx = fb->slots[si].down_x;
+\t\t\t\t\tpy = fb->slots[si].down_y;
+\t\t\t\t} else {
+\t\t\t\t\tfb->slots[si].dragging = true;
+\t\t\t\t}
+\t\t\t}
+\t\t\tfb->slots[si].x = px;
+\t\t\tfb->slots[si].y = py;
+\t\t\tfb->slots[si].maj = pts[best_j].maj;
+\t\t\tfb->slots[si].miss = 0;
+\t\t} else if (++fb->slots[si].miss >= GOODIX_FB_MISS_REL) {
+\t\t\tif (fb->up_cnt < GOODIX_FB_MAX_SLOTS) {
+\t\t\t\tfb->recent_ups[fb->up_cnt].ts = now;
+\t\t\t\tfb->recent_ups[fb->up_cnt].x = fb->slots[si].x;
+\t\t\t\tfb->recent_ups[fb->up_cnt].y = fb->slots[si].y;
+\t\t\t\tfb->up_cnt++;
+\t\t\t}
+\t\t\tfb->slots[si].active = false;
+\t\t}
+\t}
+
+\tfor (j = 0; j < pt_cnt; j++) {
+\t\tbool rebound = false;
+
+\t\tif (used_pts[j])
+\t\t\tcontinue;
+\t\tif (pts[j].peak_v < 220) {
+\t\t\tfor (i = 0; i < fb->up_cnt; i++) {
+\t\t\t\ts64 dx = pts[j].px - fb->recent_ups[i].x, dy = pts[j].py - fb->recent_ups[i].y;
+
+\t\t\t\tif (dx * dx + dy * dy < GOODIX_FB_REBOUND_SQ)
+\t\t\t\t\trebound = true;
+\t\t\t}
+\t\t}
+\t\tif (rebound)
+\t\t\tcontinue;
+\t\tfor (si = 0; si < GOODIX_FB_MAX_SLOTS; si++) {
+\t\t\tif (!fb->slots[si].active) {
+\t\t\t\tfb->slots[si].active = true;
+\t\t\t\tfb->slots[si].x = fb->slots[si].down_x = pts[j].px;
+\t\t\t\tfb->slots[si].y = fb->slots[si].down_y = pts[j].py;
+\t\t\t\tfb->slots[si].maj = pts[j].maj;
+\t\t\t\tfb->slots[si].peak_v = fb->slots[si].max_peak = pts[j].peak_v;
+\t\t\t\tfb->slots[si].dragging = false;
+\t\t\t\tfb->slots[si].miss = 0;
+\t\t\t\tbreak;
+\t\t\t}
+\t\t}
+\t}
+
+\tfor (si = 0; si < GOODIX_FB_MAX_SLOTS; si++) {
+\t\tinput_mt_slot(cd->input_dev, si);
+\t\tif (fb->slots[si].active) {
+\t\t\tint ox = (int)div64_s64((s64)fb->slots[si].x * out_max_x + 719, 1439);
+\t\t\tint oy = (int)div64_s64((s64)fb->slots[si].y * out_max_y + 1583, 3167);
+
+\t\t\tinput_mt_report_slot_state(cd->input_dev, MT_TOOL_FINGER, true);
+\t\t\tinput_report_abs(cd->input_dev, ABS_MT_POSITION_X, clamp_t(int, ox, 0, out_max_x));
+\t\t\tinput_report_abs(cd->input_dev, ABS_MT_POSITION_Y, clamp_t(int, oy, 0, out_max_y));
+\t\t\tinput_report_abs(cd->input_dev, ABS_MT_TOUCH_MAJOR, fb->slots[si].maj);
+\t\t\tdown_cnt++;
+\t\t} else {
+\t\t\tinput_mt_report_slot_state(cd->input_dev, MT_TOOL_FINGER, false);
+\t\t}
+\t}
+\tinput_report_key(cd->input_dev, BTN_TOUCH, down_cnt > 0);
+\tinput_report_key(cd->input_dev, BTN_TOOL_FINGER, down_cnt > 0);
+\tinput_sync(cd->input_dev);
+}
+
+static void goodix_thp_post_resume_360hz(struct work_struct *work)
+{
+\tstruct delayed_work *dwork = to_delayed_work(work);
+\tstruct goodix_thp_core *cd = container_of(dwork, struct goodix_thp_core, post_resume_work);
+\tu8 val[3];
+
+\tif (atomic_read(&cd->thp_opened) <= 0 || cd->suspended || !cd->target_report_rate)
+\t\treturn;
+\tval[0] = NOTIFY_TYPE_SWITCH_REPORT_RATE;
+\tval[1] = (cd->target_report_rate >> 8) & 0xFF;
+\tval[2] = cd->target_report_rate & 0xFF;
+\tput_frame_list(cd, REQUEST_TYPE_NOTIFY, val, sizeof(val));
+\tts_info(cd->ts_dev->dev, "requested report rate cmd 0x%04x via odm_tsc", cd->target_report_rate);
+}
+
+#endif
+""", encoding="utf-8")
+
+# Patch goodix_thp.h
+replace_once(
+    THP_H,
+    """#ifdef CONFIG_OF
+#include <linux/of_gpio.h>
+#include <linux/regulator/consumer.h>
+#endif
+#if IS_ENABLED(CONFIG_DRM_MEDIATEK)
+#include "mtk_disp_notify.h"
+#elif IS_ENABLED(CONFIG_FB)
+#include <linux/notifier.h>
+#include <linux/fb.h>
+#endif""",
+    """#include <linux/atomic.h>
+#include <linux/bitops.h>
+#include <linux/cpumask.h>
+#include <linux/gfp.h>
+#include <linux/gpio/consumer.h>
+#include <linux/math.h>
+#include <linux/math64.h>
+#include <linux/mm.h>
+#include <linux/of.h>
+#include <linux/pm_wakeup.h>
+#include <linux/regulator/consumer.h>
+#include <linux/sched.h>
+#include <linux/sysfs.h>
+#include <linux/unaligned.h>
+#include <drm/drm_panel.h>""",
+    "goodix_thp.h Linux 7.3 headers",
+)
+replace_once(
+    THP_H,
+    "        unsigned int reset_gpio;\n        unsigned int irq_gpio;",
+    "        struct gpio_desc *reset_gpiod;\n        u32 fb_frame_addr;\n        u32 fb_cmd_addr;\n        u8 fb_drv_num;\n        u8 fb_sen_num;\n        unsigned int reset_gpio;\n        unsigned int irq_gpio;",
+    "goodix_thp.h reset_gpiod + fallback ic_info",
+)
+replace_once(
+    THP_H,
+    """#if IS_ENABLED(CONFIG_FB) || IS_ENABLED(CONFIG_DRM_MEDIATEK)
+        struct notifier_block pm_notif;
+#endif""",
+    """        struct drm_panel_follower panel_follower;
+        bool panel_follower_added;
+        atomic_t thp_opened;
+        bool fallback_active;
+        u16 target_report_rate;
+        struct goodix_fb_state *fb;""",
+    "goodix_thp.h panel_follower + fallback state",
+)
+replace_once(
+    THP_H,
+    "void goodix_ts_mmi_post_resume(struct work_struct *work);\n",
+    "",
+    "goodix_thp.h drop unused goodix_ts_mmi_post_resume prototype",
+)
+
+# Patch goodix_thp_spi.c
+replace_once(THP_SPI_C, '#include <linux/mmi_device.h>\n', '', "goodix_thp_spi.c drop mmi_device.h")
+replace_once(
+    THP_SPI_C,
+    "u32 checksum16_u32(const u8 *data, int size)",
+    "static __maybe_unused u32 checksum16_u32(const u8 *data, int size)",
+    "goodix_thp_spi.c mark checksum16_u32 static __maybe_unused",
+)
+replace_once(
+    THP_SPI_C,
+    """        /* get gpio property*/
+        r = of_get_named_gpio(node, "goodix,reset-gpio", 0);
+        if (r < 0) {
+                ts_err(dev, "invalid reset-gpio in dt: %d", r);
+                return -EINVAL;
+        }
+        ts_info(dev, "get reset-gpio[%d] from dt", r);
+        board_data->reset_gpio = r;
+
+        r = of_get_named_gpio(node, "goodix,irq-gpio", 0);
+        if (r < 0) {
+                ts_err(dev, "invalid irq-gpio in dt: %d", r);
+                return -EINVAL;
+        }
+        ts_info(dev, "get irq-gpio[%d] from dt", r);
+        board_data->irq_gpio = r;""",
+    """        board_data->irq = ts_dev->spi_dev->irq;
+        if (board_data->irq <= 0) {
+                ts_err(dev, "missing SPI interrupt in dt: %d", board_data->irq);
+                return -EINVAL;
+        }
+        ts_info(dev, "get spi irq[%d] from dt", board_data->irq);""",
+    "goodix_thp_spi.c use spi->irq",
+)
+replace_once(
+    THP_SPI_C,
+    """        r = of_get_named_gpio(node, "goodix,iovdd-gpio", 0);
+        if (r < 0) {
+            ts_info(dev, "can't find iovdd-gpio, use other power supply");
+            board_data->iovdd_gpio = 0;
+        } else {
+            ts_info(dev, "get iovdd-gpio[%d] from dt", r);
+            board_data->iovdd_gpio = r;
+        }
+
+        r = of_get_named_gpio(node, "goodix,avdd-gpio", 0);
+        if (r < 0) {
+            ts_info(dev, "can't find avdd-gpio, use other power supply");
+            board_data->avdd_gpio = 0;
+        } else {
+            ts_info(dev, "get avdd-gpio[%d] from dt", r);
+            board_data->avdd_gpio = r;
+        }""",
+    "        board_data->iovdd_gpio = 0;\n        board_data->avdd_gpio = 0;",
+    "goodix_thp_spi.c drop legacy iovdd/avdd gpios",
+)
+replace_once(
+    THP_SPI_C,
+    """        struct platform_device *pdev = spi_get_drvdata(spi);
+        struct goodix_thp_core *core_data = platform_get_drvdata(pdev);
+
+        if (core_data->pm_suspend) {""",
+    """        struct platform_device *pdev = spi_get_drvdata(spi);
+        struct goodix_thp_core *core_data = pdev ? platform_get_drvdata(pdev) : NULL;
+
+        if (core_data && core_data->pm_suspend) {""",
+    "goodix_thp_spi.c guard pdev in spi_write",
+)
+replace_once(
+    THP_SPI_C,
+    """        /* get ic version */
+        goodix_thp_get_ic_version(tdev);""",
+    """        /* get ic version + parse GT9916K IC info at 0x10070 for fallback solver */
+        goodix_thp_get_ic_version(tdev);
+        if (tdev->board_data.chip_type == CHIP_TYPE_9916) {
+                u8 *ic = kzalloc(400, GFP_KERNEL);
+                __le16 lraw = 0;
+
+                if (ic && !goodix_thp_spi_read(tdev, 0x10070, (u8 *)&lraw, 2)) {
+                        u16 ilen = le16_to_cpu(lraw);
+
+                        if (ilen >= 64 && ilen < 400 &&
+                            !goodix_thp_spi_read(tdev, 0x10070, ic, ilen) &&
+                            !checksum16_cmp(ic, ilen, GOODIX_LE_MODE)) {
+                                unsigned int off = 2 + 16 + 10;
+                                int k;
+
+                                tdev->board_data.fb_drv_num = ic[off];
+                                tdev->board_data.fb_sen_num = ic[off + 1];
+                                off += 4;
+                                for (k = 0; k < 5 && off < ilen; k++)
+                                        off += 1 + ic[off] * 2;
+                                if (off + 32 <= ilen) {
+                                        tdev->board_data.fb_cmd_addr = get_unaligned_le32(&ic[off]);
+                                        tdev->board_data.fb_frame_addr = get_unaligned_le32(&ic[off + 28]);
+                                        ts_info(tdev->dev, "fallback ic_info: %ux%u frame=0x%x cmd=0x%x",
+                                                tdev->board_data.fb_drv_num, tdev->board_data.fb_sen_num,
+                                                tdev->board_data.fb_frame_addr, tdev->board_data.fb_cmd_addr);
+                                }
+                        }
+                }
+                kfree(ic);
+        }""",
+    "goodix_thp_spi.c parse GT9916K fallback ic_info",
+)
+replace_once(
+    THP_SPI_C,
+    """        gpio_direction_output(tdev->board_data.reset_gpio, 0);
+        udelay(RESET_LOW_DELAY_US);
+        gpio_direction_output(tdev->board_data.reset_gpio, 1);""",
+    """        gpiod_set_value_cansleep(tdev->board_data.reset_gpiod, 0);
+        udelay(RESET_LOW_DELAY_US);
+        gpiod_set_value_cansleep(tdev->board_data.reset_gpiod, 1);""",
+    "goodix_thp_spi.c use gpiod in reset",
+)
+replace_once(
+    THP_SPI_C,
+    """        if (spi->dev.of_node && !mmi_device_is_available(spi->dev.of_node)) {
+            ts_err(&spi->dev, "device not supported");
+            return -ENODEV;
+        }""",
+    "",
+    "goodix_thp_spi.c drop mmi_device_is_available",
+)
+replace_once(
+    THP_SPI_C,
+    """        struct platform_device *pdev = spi_get_drvdata(spi);
+        if (!pdev) {
+                ts_info(dev, "Resume: No platform device");
+                return 0;
+        }
+        struct goodix_thp_core *core_data = platform_get_drvdata(pdev);""",
+    """        struct platform_device *pdev = spi_get_drvdata(spi);
+        struct goodix_thp_core *core_data;
+
+        if (!pdev)
+                return 0;
+        core_data = platform_get_drvdata(pdev);""",
+    "goodix_thp_spi.c C90 decl in resume",
+)
+replace_once(
+    THP_SPI_C,
+    """        struct platform_device *pdev = spi_get_drvdata(spi);
+        if (!pdev) {
+                ts_info(dev, "Suspend: No platform device");
+                return 0;
+        }
+        struct goodix_thp_core *core_data = platform_get_drvdata(pdev);""",
+    """        struct platform_device *pdev = spi_get_drvdata(spi);
+        struct goodix_thp_core *core_data;
+
+        if (!pdev)
+                return 0;
+        core_data = platform_get_drvdata(pdev);""",
+    "goodix_thp_spi.c C90 decl in suspend",
+)
+replace_once(THP_SPI_C, "                .bus = &spi_bus_type,\n", "", "goodix_thp_spi.c drop .bus")
+
+# Patch goodix_thp.c
+replace_once(
+    THP_C,
+    """#include "goodix_thp_mmi.h"
+#ifndef CREATE_TRACE_POINTS
+#define CREATE_TRACE_POINTS
+#endif
+#include "trace_touch.h" """,
+    """#define trace_touch_coord(x, y) do { } while (0)
+static void goodix_thp_force_release_all(struct goodix_thp_core *core_data);
+#include "goodix_thp_fb.h" """,
+    "goodix_thp.c drop mmi/trace headers",
+) if '#include "trace_touch.h" ' in THP_C.read_text(encoding="utf-8") else replace_once(
+    THP_C,
+    """#include "goodix_thp_mmi.h"
+#ifndef CREATE_TRACE_POINTS
+#define CREATE_TRACE_POINTS
+#endif
+#include "trace_touch.h\"""",
+    """#define trace_touch_coord(x, y) do { } while (0)
+static void goodix_thp_force_release_all(struct goodix_thp_core *core_data);
+#include "goodix_thp_fb.h\"""",
+    "goodix_thp.c drop mmi/trace headers",
+)
+replace_once(
+    THP_C,
+    """static int goodix_thp_open(struct inode *inode, struct file *filp)
+{
+        struct goodix_thp_core *core_data =
+                container_of(filp->private_data, struct goodix_thp_core, thp_misc_dev);
+        struct thp_ts_device *ts_dev = core_data->ts_dev;
+
+        ts_info(ts_dev->dev, "called");
+
+        goodix_thp_reinit(core_data);
+        return 0;
+}
+
+static int goodix_thp_release(struct inode *inode, struct file *filp)
+{
+        struct goodix_thp_core *core_data =
+                container_of(filp->private_data, struct goodix_thp_core, thp_misc_dev);
+        struct thp_ts_device *ts_dev = core_data->ts_dev;
+
+        ts_info(ts_dev->dev, "called");
+        goodix_thp_frame_wake_up(core_data);
+        return 0;
+}""",
+    """static int goodix_thp_open(struct inode *inode, struct file *filp)
+{
+        struct goodix_thp_core *core_data =
+                container_of(filp->private_data, struct goodix_thp_core, thp_misc_dev);
+        struct thp_ts_device *ts_dev = core_data->ts_dev;
+
+        ts_info(ts_dev->dev, "called");
+        if (atomic_inc_return(&core_data->thp_opened) == 1) {
+                goodix_thp_set_irq_enable(core_data, IRQ_DISABLE_FLAG);
+                core_data->fallback_active = false;
+                goodix_thp_force_release_all(core_data);
+                goodix_thp_reset_frame_list(core_data);
+                goodix_thp_reinit(core_data);
+                ts_info(ts_dev->dev, "handed touch control to userspace odm_tsc");
+        }
+        return 0;
+}
+
+static int goodix_thp_release(struct inode *inode, struct file *filp)
+{
+        struct goodix_thp_core *core_data =
+                container_of(filp->private_data, struct goodix_thp_core, thp_misc_dev);
+        struct thp_ts_device *ts_dev = core_data->ts_dev;
+
+        ts_info(ts_dev->dev, "called");
+        goodix_thp_frame_wake_up(core_data);
+        if (atomic_dec_and_test(&core_data->thp_opened)) {
+                goodix_thp_set_irq_enable(core_data, IRQ_DISABLE_FLAG);
+                goodix_thp_esd_on(core_data, false);
+                cancel_delayed_work_sync(&core_data->post_resume_work);
+                goodix_thp_force_release_all(core_data);
+                if (core_data->fb && core_data->fb->ready && !core_data->suspended) {
+                        if (!core_data->power_on)
+                                goodix_thp_power_on(core_data);
+                        else
+                                ts_dev->hw_ops->reset(ts_dev, 100);
+                        goodix_thp_fb_recal(core_data);
+                        core_data->fallback_active = true;
+                        goodix_thp_set_irq_enable(core_data, IRQ_ENABLE_FLAG);
+                        ts_info(ts_dev->dev, "odm_tsc closed -> kernel fallback solver restored");
+                }
+        }
+        return 0;
+}""",
+    "goodix_thp.c dual-mode handoff in open/release",
+)
+replace_once(
+    THP_C,
+    "        gpio_direction_output(ts->ts_dev->board_data.reset_gpio, !!reset);",
+    "        gpiod_set_value_cansleep(ts->ts_dev->board_data.reset_gpiod, !!reset);",
+    "goodix_thp.c ioctl set_reset_value gpiod",
+)
+replace_once(
+    THP_C,
+    '        sysfs_notify(cd->imports->kobj_notify, NULL, "log_trigger");',
+    '        (void)cd;',
+    "goodix_thp.c drop mmi sysfs_notify",
+)
+replace_once(
+    THP_C,
+    """        case SVC_CMD_HAL_INIT_FINISH:
+                ts_info(ts_dev->dev, "HAL has finished");
+                goodix_thp_esd_on(core_data, true);
+                break;""",
+    """        case SVC_CMD_HAL_INIT_FINISH:
+                ts_info(ts_dev->dev, "HAL has finished -> enabling ESD + 360Hz");
+                goodix_thp_esd_on(core_data, true);
+                schedule_delayed_work(&core_data->post_resume_work, msecs_to_jiffies(100));
+                break;""",
+    "goodix_thp.c schedule 360Hz on HAL_INIT_FINISH",
+)
+replace_once(
+    THP_C,
+    "        page = virt_to_page((unsigned long)sh_mem + (vma->vm_pgoff << PAGE_SHIFT));",
+    "        page = virt_to_page((u8 *)sh_mem + (vma->vm_pgoff << PAGE_SHIFT));",
+    "goodix_thp.c fix virt_to_page void* cast",
+)
+replace_once(
+    THP_C,
+    """                r = regulator_set_load(core_data->avdd, 50000);
+                if (r) {
+                    ts_err(ts_dev->dev, "set avdd load fail");
+                    return r;
+                }
+                r = regulator_set_voltage(core_data->avdd, 3200000, 3200000);
+                if (r) {
+                    ts_err(ts_dev->dev, "set avdd voltage fail");
+                    return r;
+                }""",
+    "                /* fixed 3.2V HPM in DT */",
+    "goodix_thp.c skip non-supported avdd set_load/set_voltage",
+)
+replace_once(
+    THP_C,
+    """        if (iovdd_gpio > 0) {
+            gpio_direction_output(iovdd_gpio, 1);
+        } else if (core_data->iovdd) {
+                r = regulator_enable(core_data->iovdd);
+                if (unlikely(r)) {
+                        ts_err(ts_dev->dev, "Failed to enable iovdd:%d", r);
+                        goto power_off;
+                }
+                usleep_range(3000, 3100);
+        }
+
+        if (avdd_gpio > 0) {
+            gpio_direction_output(avdd_gpio, 1);
+        } else if (core_data->avdd) {
+                r = regulator_enable(core_data->avdd);
+                if (unlikely(r)) {
+                        ts_err(ts_dev->dev, "Failed to enable avdd:%d", r);
+                        goto power_off;
+                }
+                usleep_range(15000, 15100);
+        }
+
+        if (ts_bdata->gpio_expander ) {
+            /* for the expander gpio, the default sleep is not enough */
+            ts_info(ts_dev->dev, "sleep 20ms for expander gpio config");
+            msleep(20);
+        }
+        gpio_direction_output(ts_bdata->reset_gpio, 1);
+        core_data->power_on = 1;
+        return 0;
+
+power_off:
+        //power on fail, restore INT pin state as input pull-down
+        goodix_ts_pinctrl_select_suspend(core_data);
+
+        gpio_direction_output(ts_bdata->reset_gpio, 0);
+        if (iovdd_gpio > 0) {
+            gpio_direction_output(iovdd_gpio, 0);
+        } else if (core_data->iovdd)
+            regulator_disable(core_data->iovdd);
+
+        if (avdd_gpio > 0) {
+            gpio_direction_output(avdd_gpio, 0);
+        } else if (core_data->avdd) {
+            regulator_disable(core_data->avdd);
+        }
+
+        return r;
+}
+
+static void goodix_thp_power_off(struct goodix_thp_core *core_data)
+{
+        struct goodix_thp_board_data *ts_bdata = board_data(core_data);
+        struct thp_ts_device *ts_dev = core_data->ts_dev;
+
+        ts_info(ts_dev->dev, "Device power off");
+        if (unlikely(core_data->power_on == 0)) {
+                ts_info(ts_dev->dev, "device has already power off");
+                return;
+        }
+
+        gpio_direction_output(ts_bdata->reset_gpio, 0);
+        if (ts_bdata->iovdd_gpio > 0) {
+            gpio_direction_output(ts_bdata->iovdd_gpio, 0);
+        } else if (core_data->iovdd)
+            regulator_disable(core_data->iovdd);
+
+        if (ts_bdata->avdd_gpio > 0) {
+            gpio_direction_output(ts_bdata->avdd_gpio, 0);
+        } else if (core_data->avdd) {
+            regulator_disable(core_data->avdd);
+        }
+        core_data->power_on = 0;
+
+        //config INT pin as input pull-down after touch ic power off
+        goodix_ts_pinctrl_select_suspend(core_data);
+}
+
+static int goodix_thp_gpio_setup(struct goodix_thp_core *core_data)
+{
+        struct goodix_thp_board_data *ts_bdata = board_data(core_data);
+        struct thp_ts_device *ts_dev = core_data->ts_dev;
+        int r = 0;
+
+        ts_info(ts_dev->dev, "GPIO setup,reset-gpio:%d, irq-gpio:%d",
+                ts_bdata->reset_gpio, ts_bdata->irq_gpio);
+
+        /*
+         * after kenerl3.13, gpio_ api is deprecated, new
+         * driver should use gpiod_ api.
+         */
+        r = devm_gpio_request_one(&core_data->pdev->dev, ts_bdata->reset_gpio,
+                                  GPIOF_OUT_INIT_LOW, "ts_reset_gpio");
+        if (r < 0) {
+                ts_err(ts_dev->dev, "Failed to request reset gpio, r:%d", r);
+                return r;
+        }
+
+        r = devm_gpio_request_one(&core_data->pdev->dev, ts_bdata->irq_gpio,
+                                  GPIOF_IN, "ts_irq_gpio");
+        if (r < 0) {
+                ts_err(ts_dev->dev, "Failed to request irq gpio, r:%d", r);
+                return r;
+        }
+
+        if (ts_bdata->iovdd_gpio > 0) {
+            r = devm_gpio_request_one(&core_data->pdev->dev, ts_bdata->iovdd_gpio,
+                GPIOF_OUT_INIT_LOW, "ts_iovdd_gpio");
+            if (r < 0) {
+                ts_err(ts_dev->dev, "Failed to request iovdd-gpio, r:%d", r);
+                return r;
+            }
+        }
+
+        if (ts_bdata->avdd_gpio > 0) {
+            r = devm_gpio_request_one(&core_data->pdev->dev, ts_bdata->avdd_gpio,
+                GPIOF_OUT_INIT_LOW, "ts_avdd_gpio");
+            if (r < 0) {
+                ts_err(ts_dev->dev, "Failed to request avdd-gpio, r:%d", r);
+                return r;
+            }
+        }
+
+        return 0;
+}""",
+    """        (void)iovdd_gpio;
+        (void)avdd_gpio;
+        if (core_data->iovdd) {
+                r = regulator_enable(core_data->iovdd);
+                if (unlikely(r)) {
+                        ts_err(ts_dev->dev, "Failed to enable iovdd:%d", r);
+                        goto power_off;
+                }
+                usleep_range(3000, 3100);
+        }
+
+        if (core_data->avdd) {
+                r = regulator_enable(core_data->avdd);
+                if (unlikely(r)) {
+                        ts_err(ts_dev->dev, "Failed to enable avdd:%d", r);
+                        goto power_off;
+                }
+                usleep_range(15000, 15100);
+        }
+
+        gpiod_set_value_cansleep(ts_bdata->reset_gpiod, 1);
+        core_data->power_on = 1;
+        return 0;
+
+power_off:
+        goodix_ts_pinctrl_select_suspend(core_data);
+        gpiod_set_value_cansleep(ts_bdata->reset_gpiod, 0);
+        if (core_data->iovdd)
+                regulator_disable(core_data->iovdd);
+        if (core_data->avdd)
+                regulator_disable(core_data->avdd);
+        return r;
+}
+
+static void goodix_thp_power_off(struct goodix_thp_core *core_data)
+{
+        struct goodix_thp_board_data *ts_bdata = board_data(core_data);
+        struct thp_ts_device *ts_dev = core_data->ts_dev;
+
+        ts_info(ts_dev->dev, "Device power off");
+        if (unlikely(core_data->power_on == 0))
+                return;
+
+        gpiod_set_value_cansleep(ts_bdata->reset_gpiod, 0);
+        if (core_data->iovdd)
+                regulator_disable(core_data->iovdd);
+        if (core_data->avdd)
+                regulator_disable(core_data->avdd);
+        core_data->power_on = 0;
+        goodix_ts_pinctrl_select_suspend(core_data);
+}
+
+static int goodix_thp_gpio_setup(struct goodix_thp_core *core_data)
+{
+        struct goodix_thp_board_data *ts_bdata = board_data(core_data);
+        struct device *dev = core_data->ts_dev->dev;
+
+        ts_bdata->reset_gpiod = devm_gpiod_get(dev, "reset", GPIOD_OUT_LOW);
+        if (IS_ERR(ts_bdata->reset_gpiod))
+                return dev_err_probe(dev, PTR_ERR(ts_bdata->reset_gpiod),
+                                     "Failed to get reset-gpios\\n");
+        return 0;
+}""",
+    "goodix_thp.c modern gpiod power_on/power_off/gpio_setup",
+)
+replace_once(
+    THP_C,
+    """static int goodix_thp_gesture_irq_handler(struct goodix_thp_core *core_data)
+{
+        int r = 0;
+        u8 clean_data = 0;
+        u8 temp_data[GESTURE_KEY_DATA_LEN] = {0};
+        u32 ges_addr = core_data->ts_dev->board_data.ges_addr;
+        u16 gsx_data = ~core_data->gesture_enable;
+        struct thp_ts_device *ts_dev = core_data->ts_dev;
+        struct gesture_event_data mmi_event;
+        static  unsigned  long  start = 0;
+        int fod_down_interval = 0;
+        int fod_down = core_data->zerotap_data[0];
+
+        if (ges_addr == 0) {
+                ts_err(ts_dev->dev, "gesture addr has not been assigned");
+                goto exit;
+        }
+
+        /* get gesture data */
+        r = ts_dev->hw_ops->read(ts_dev, ges_addr, temp_data, sizeof(temp_data));
+        if (r < 0 || ((temp_data[0] & GESTURE_DATA_TYPE) == 0)) {
+                ts_err(ts_dev->dev, "Read gesture data failed, r=%d, data[0]=0x%x",
+                                r, temp_data[0]);
+                goto re_send_ges_cmd;
+        }
+
+        /* check gesture data */
+        if (checksum16_cmp(temp_data, GESTURE_DATA_HEAD_LEN, GOODIX_LE_MODE)) {
+                ts_err(ts_dev->dev, "gesture data head check failed");
+                ts_err(ts_dev->dev, "%*ph", GESTURE_DATA_HEAD_LEN, temp_data);
+                goto re_send_ges_cmd;
+        }
+
+        /* save gesture data */
+        memcpy(core_data->gesture_data, temp_data, sizeof(temp_data));
+
+        switch (temp_data[4]) {
+        case 0xCC: //double tap
+                ts_info(ts_dev->dev, "get gesture event: Double tap");
+                mmi_event.evcode =4;
+                mmi_event.evdata.x = le16_to_cpup((__le16 *)&temp_data[8]);
+                mmi_event.evdata.y = le16_to_cpup((__le16 *)&temp_data[10]);
+#ifdef CONFIG_THP_FOLD
+                if (core_data->pdev->id)
+                    core_data->imports->report_cli_gesture(&mmi_event);
+                else
+#endif
+                core_data->imports->report_gesture(&mmi_event);
+                break;
+        case 0x63: // C
+                ts_info(ts_dev->dev, "get gesture event: C");
+                break;
+        case 0x65: // E
+                ts_info(ts_dev->dev, "get gesture event: E");
+                break;
+        case 0x6D: // M
+                ts_info(ts_dev->dev, "get gesture event: M");
+                break;
+        case 0x77: // W
+                ts_info(ts_dev->dev, "get gesture event: W");
+                break;
+        case 0x40: // A
+                ts_info(ts_dev->dev, "get gesture event: A");
+                break;
+        case 0x66: // F
+                ts_info(ts_dev->dev, "get gesture event: F");
+                break;
+        case 0x6F: // O
+                ts_info(ts_dev->dev, "get gesture event: O");
+                break;
+        case 0xAA: // R2L
+                ts_info(ts_dev->dev, "get gesture event: right to left");
+                break;
+        case 0xBB: // L2R
+                ts_info(ts_dev->dev, "get gesture event: left to right");
+                break;
+        case 0xBA: // UP
+                ts_info(ts_dev->dev, "get gesture event: up");
+                break;
+        case 0xAB: // DOWN
+                ts_info(ts_dev->dev, "get gesture event: down");
+                break;
+        case 0x46: // FP_DOWN
+                fod_down_interval = (int)jiffies_to_msecs(jiffies-start);
+                //goodix firmware do not send coordinate, need mmi touch to define a vaild coordinate thru dts
+                mmi_event.evcode = 2;
+                mmi_event.evdata.x= 0;
+                mmi_event.evdata.y= 0;
+
+                ts_info(ts_dev->dev, "Get FOD-DOWN gesture:%d interval:%d",fod_down,fod_down_interval);
+                if(fod_down_interval > 2000)
+                        fod_down = 0;
+                if(fod_down_interval > 0 && fod_down_interval < 250 && fod_down) {
+                        goto exit;
+                }
+                start = jiffies;
+                //maximum allow send down event 7 times
+                if(fod_down < 6)
+                        core_data->imports->report_gesture(&mmi_event);
+                fod_down++;
+
+                break;
+        case 0x55: // FP_UP
+                ts_info(ts_dev->dev, "Get FOD-UP gesture");
+                mmi_event.evcode = 3;
+                mmi_event.evdata.x= 0;
+                mmi_event.evdata.y= 0;
+                core_data->imports->report_gesture(&mmi_event);
+                fod_down = 0;
+                break;
+        case 0x4C: // single tap
+                ts_info(ts_dev->dev, "get gesture event: single tap");
+                mmi_event.evcode =1;
+                mmi_event.evdata.x = le16_to_cpup((__le16 *)&temp_data[8]);
+                mmi_event.evdata.y = le16_to_cpup((__le16 *)&temp_data[10]);
+#ifdef CONFIG_THP_FOLD
+                if (core_data->pdev->id)
+                    core_data->imports->report_cli_gesture(&mmi_event);
+                else
+#endif
+                core_data->imports->report_gesture(&mmi_event);
+                break;
+        default:
+                ts_err(ts_dev->dev, "not support gesture type %x", temp_data[4]);
+                break;
+        }
+
+
+        goto exit;
+
+re_send_ges_cmd:
+        /* resend gesture cmd */
+        if(ts_dev->hw_ops->send_cmd(ts_dev, CMD_GESTURE, gsx_data))
+                ts_info(ts_dev->dev, "warning: failed re_send gesture cmd");
+exit:
+        clean_data = 0;
+        ts_dev->hw_ops->write(ts_dev, ges_addr, &clean_data, 1);
+        core_data->zerotap_data[0] = fod_down;
+        return 0;
+}""",
+    """static int goodix_thp_gesture_irq_handler(struct goodix_thp_core *core_data)
+{
+        struct thp_ts_device *ts_dev = core_data->ts_dev;
+        u32 ges_addr = ts_dev->board_data.ges_addr;
+        u16 gsx_data = ~core_data->gesture_enable;
+        u8 temp_data[GESTURE_KEY_DATA_LEN] = { 0 };
+        u8 clean_data = 0;
+        int r;
+
+        if (!ges_addr)
+                return 0;
+        r = ts_dev->hw_ops->read(ts_dev, ges_addr, temp_data, sizeof(temp_data));
+        if (r < 0 || !(temp_data[0] & GESTURE_DATA_TYPE) ||
+            checksum16_cmp(temp_data, GESTURE_DATA_HEAD_LEN, GOODIX_LE_MODE)) {
+                ts_dev->hw_ops->send_cmd(ts_dev, CMD_GESTURE, gsx_data);
+        } else if (temp_data[4] == 0xCC || temp_data[4] == 0x4C) {
+                input_report_key(core_data->input_dev, KEY_WAKEUP, 1);
+                input_sync(core_data->input_dev);
+                input_report_key(core_data->input_dev, KEY_WAKEUP, 0);
+                input_sync(core_data->input_dev);
+        }
+        ts_dev->hw_ops->write(ts_dev, ges_addr, &clean_data, 1);
+        return 0;
+}""",
+    "goodix_thp.c mainline gesture handler without mmi_event",
+)
+replace_once(
+    THP_C,
+    """        if (unlikely(!affinity_initialized)) {
+            cpumask_clear(&cpumask);
+            cpumask.bits[0] = core_data->ts_dev->board_data.cpu_mask;
+            if (set_cpus_allowed_ptr(current, &cpumask) != 0) {
+                ts_err(ts_dev->dev, "Failed to set CPU affinity");
+            } else {
+                ts_info(ts_dev->dev, "CPU affinity set to mask 0x%lx", cpumask.bits[0]);
+            }
+            affinity_initialized = true;
+        }""",
+    """        if (unlikely(!affinity_initialized)) {
+            unsigned long mask = core_data->ts_dev->board_data.cpu_mask;
+            int cpu_i;
+
+            sched_set_fifo(current);
+            cpumask_clear(&cpumask);
+            for_each_set_bit(cpu_i, &mask, min_t(int, nr_cpu_ids, 32))
+                if (cpu_possible(cpu_i))
+                    cpumask_set_cpu(cpu_i, &cpumask);
+            if (!cpumask_empty(&cpumask))
+                set_cpus_allowed_ptr(current, &cpumask);
+            affinity_initialized = true;
+        }""",
+    "goodix_thp.c clean sched_set_fifo + cpumask",
+)
+replace_once(
+    THP_C,
+    """        /* suspend irq handler */
+        if (unlikely(core_data->suspended && core_data->gesture_enable)) {
+                goodix_thp_gesture_irq_handler(core_data);
+                goto exit;
+        }""",
+    """        if (core_data->fallback_active && atomic_read(&core_data->thp_opened) == 0) {
+                goodix_thp_fb_handle_irq(core_data);
+                goto exit;
+        }
+
+        /* suspend irq handler */
+        if (unlikely(core_data->suspended && core_data->gesture_enable)) {
+                goodix_thp_gesture_irq_handler(core_data);
+                goto exit;
+        }""",
+    "goodix_thp.c dispatch to kernel fallback solver when /dev/thp closed",
+)
+replace_once(
+    THP_C,
+    """        int r;
+        struct irq_desc *desc;
+        struct task_struct *task;
+        struct sched_param param = { .sched_priority = 0 };
+
+        /* if ts_bdata-> irq is invalid */
+        if (ts_bdata->irq <= 0)
+                core_data->irq = gpio_to_irq(ts_bdata->irq_gpio);
+        else
+                core_data->irq = ts_bdata->irq;
+
+        ts_info(ts_dev->dev, "IRQ:%u,flags:%d", core_data->irq, (int)ts_bdata->irq_flags);
+
+        if (core_data->pdev->id == 0)
+                sprintf(core_data->irq_name, "%s", GOODIX_CORE_DRIVER_NAME);
+        else
+                sprintf(core_data->irq_name, "%s%d", GOODIX_CORE_DRIVER_NAME, core_data->pdev->id);
+        r = devm_request_threaded_irq(&core_data->pdev->dev,
+                                      core_data->irq, NULL,
+                                      goodix_thp_threadirq_func,
+                                      ts_bdata->irq_flags | IRQF_ONESHOT,
+                                      core_data->irq_name,
+                                      core_data);
+
+        if (r < 0) {
+                ts_err(ts_dev->dev, "Failed to requeset threaded irq:%d", r);
+                return r;
+        }
+
+        //get irq description
+        desc = irq_to_desc(core_data->irq);
+        if (!desc) {
+            return -EINVAL;
+        }
+        //get task_struct of kernel thread
+        task = desc->action->thread;
+        //set prio
+        param.sched_priority = ts_bdata->sched_priority;
+        sched_setscheduler_nocheck(task, SCHED_FIFO, &param);""",
+    """        int r;
+
+        core_data->irq = ts_bdata->irq;
+        if (core_data->irq <= 0)
+                return -EINVAL;
+
+        ts_info(ts_dev->dev, "IRQ:%u,flags:%d", core_data->irq, (int)ts_bdata->irq_flags);
+
+        if (core_data->pdev->id == 0)
+                snprintf(core_data->irq_name, sizeof(core_data->irq_name), "%s", GOODIX_CORE_DRIVER_NAME);
+        else
+                snprintf(core_data->irq_name, sizeof(core_data->irq_name), "%s%d", GOODIX_CORE_DRIVER_NAME, core_data->pdev->id);
+        r = devm_request_threaded_irq(&core_data->pdev->dev,
+                                      core_data->irq, NULL,
+                                      goodix_thp_threadirq_func,
+                                      ts_bdata->irq_flags | IRQF_ONESHOT,
+                                      core_data->irq_name,
+                                      core_data);
+        if (r < 0) {
+                ts_err(ts_dev->dev, "Failed to request threaded irq:%d", r);
+                return r;
+        }""",
+    "goodix_thp.c drop irq_to_desc and sched_setscheduler_nocheck",
+)
+replace_once(
+    THP_C,
+    """        /* alloc input_dev */
+        pen_dev = input_allocate_device();""",
+    """        if (!ts_dev->board_data.stylus_mode_ctrl)
+                return 0;
+        /* alloc input_dev */
+        pen_dev = input_allocate_device();""",
+    "goodix_thp.c make pen_dev optional",
+)
+replace_once(
+    THP_C,
+    """void goodix_thp_pen_input_dev_exit(struct goodix_thp_core *core_data)
+{
+        input_unregister_device(core_data->pen_dev);
+        input_free_device(core_data->pen_dev);
+}""",
+    """static void goodix_thp_pen_input_dev_exit(struct goodix_thp_core *core_data)
+{
+        if (core_data->pen_dev) {
+                input_unregister_device(core_data->pen_dev);
+                core_data->pen_dev = NULL;
+        }
+}""",
+    "goodix_thp.c guard pen_dev exit",
+)
+replace_once(
+    THP_C,
+    """        //release stylus
+        input_report_key(pen_dev, BTN_TOUCH, 0);
+        input_report_key(pen_dev, BTN_TOOL_PEN, 0);
+        input_sync(pen_dev);""",
+    """        if (pen_dev) {
+                input_report_key(pen_dev, BTN_TOUCH, 0);
+                input_report_key(pen_dev, BTN_TOOL_PEN, 0);
+                input_sync(pen_dev);
+        }""",
+    "goodix_thp.c guard pen_dev in force_release_all",
+)
+replace_once(
+    THP_C,
+    """        if (data.touch[STYLUS_TRACK_ID].touch_valid == 1) {
+                stylus_data = &data.touch[STYLUS_TRACK_ID];
+                int is_hover = (stylus_data->p == 0) ? 1 : 0;
+                int is_touch = !is_hover;""",
+    """        if (pen_dev && data.touch[STYLUS_TRACK_ID].touch_valid == 1) {
+                int is_hover, is_touch;
+
+                stylus_data = &data.touch[STYLUS_TRACK_ID];
+                is_hover = (stylus_data->p == 0) ? 1 : 0;
+                is_touch = !is_hover;""",
+    "goodix_thp.c guard pen_dev + C90 decl in set_coordinate",
+)
+replace_once(
+    THP_C,
+    """                // release stylus
+                input_report_key(pen_dev, BTN_TOUCH, 0);
+                input_report_key(pen_dev, BTN_TOOL_PEN, 0);
+                input_sync(pen_dev);""",
+    """                if (pen_dev) {
+                        input_report_key(pen_dev, BTN_TOUCH, 0);
+                        input_report_key(pen_dev, BTN_TOOL_PEN, 0);
+                        input_sync(pen_dev);
+                }""",
+    "goodix_thp.c guard pen_dev release in set_coordinate",
+)
+replace_once(
+    THP_C,
+    """                                ts_info(tdev->dev, "touch_health - Finger[%d] DOWN: x=%d, y=%d, major=%d",
+                                    i,
+                                    CALC_ACTUAL_COORD(data.touch[i].x, scaling_factor),
+                                    CALC_ACTUAL_COORD(data.touch[i].y, scaling_factor),
+                                    data.touch[i].major);
+                            } else {
+                                // UP event
+                                ts_info(tdev->dev, "touch_health - Finger[%d] UP", i);""",
+    """                                ts_debug(tdev->dev, "Finger[%d] DOWN: x=%d, y=%d, major=%d",
+                                    i,
+                                    CALC_ACTUAL_COORD(data.touch[i].x, scaling_factor),
+                                    CALC_ACTUAL_COORD(data.touch[i].y, scaling_factor),
+                                    data.touch[i].major);
+                            } else {
+                                ts_debug(tdev->dev, "Finger[%d] UP", i);""",
+    "goodix_thp.c quiet per-finger dmesg spam",
+)
+replace_once(
+    THP_C,
+    """static ssize_t goodix_thp_irq_info_show(struct device *dev,
+                       struct device_attribute *attr,
+                       char *buf)
+{
+        struct goodix_thp_core *core_data = dev_get_drvdata(dev);
+        struct goodix_thp_board_data *ts_bdata = board_data(core_data);
+        struct irq_desc *desc;
+        size_t offset = 0;
+        int r;
+
+        r = snprintf(&buf[offset], PAGE_SIZE, "irq:%u\\n", core_data->irq);
+        if (r < 0)
+                return -EINVAL;
+
+        offset += r;
+        r = snprintf(&buf[offset], PAGE_SIZE - offset, "state:%s\\n",
+             (core_data->irq_state) ?
+             "enabled" : "disabled");
+        if (r < 0)
+                return -EINVAL;
+
+        desc = irq_to_desc(core_data->irq);
+        if (desc) {
+                offset += r;
+                r = snprintf(&buf[offset], PAGE_SIZE - offset, "disable-depth:%d\\nirq disable:%s\\n",
+                        desc->depth, (desc->status_use_accessors & IRQ_DISABLE_UNLAZY ?"unlazy" : "lazy"));
+                if (r < 0)
+                return -EINVAL;
+        }
+
+        offset += r;
+        r = snprintf(&buf[offset], PAGE_SIZE - offset, "trigger-count:%zu\\n",
+                core_data->irq_trig_cnt);
+        if (r < 0)
+                return -EINVAL;
+
+        offset += r;
+        r = snprintf(&buf[offset], PAGE_SIZE - offset, "irq gpio level:%s\\n",
+                (gpio_get_value(ts_bdata->irq_gpio) ?"HIGH" : "LOW"));
+        if (r < 0)
+                return -EINVAL;
+
+        offset += r;
+        return offset;
+}""",
+    """static ssize_t goodix_thp_mode_show(struct device *dev,
+                       struct device_attribute *attr, char *buf)
+{
+        struct goodix_thp_core *cd = dev_get_drvdata(dev);
+
+        return sysfs_emit(buf, "%s\\n",
+                          atomic_read(&cd->thp_opened) > 0 ? "odm_tsc" : "kernel_fallback");
+}
+
+static DEVICE_ATTR(mode, 0444, goodix_thp_mode_show, NULL);
+
+static ssize_t goodix_thp_irq_info_show(struct device *dev,
+                       struct device_attribute *attr,
+                       char *buf)
+{
+        struct goodix_thp_core *core_data = dev_get_drvdata(dev);
+
+        return sysfs_emit(buf, "irq:%d\\nstate:%s\\ntrigger-count:%zu\\nmode:%s\\n",
+                          core_data->irq,
+                          core_data->irq_state ? "enabled" : "disabled",
+                          core_data->irq_trig_cnt,
+                          atomic_read(&core_data->thp_opened) > 0 ? "odm_tsc" : "kernel_fallback");
+}""",
+    "goodix_thp.c clean irq_info + add mode sysfs",
+)
+replace_once(
+    THP_C,
+    "        &dev_attr_irq_info.attr,\n        NULL,",
+    "        &dev_attr_mode.attr,\n        &dev_attr_irq_info.attr,\n        NULL,",
+    "goodix_thp.c expose mode in sysfs_attrs",
+)
+replace_once(THP_C, "#elif IS_ENABLED(CONFIG_FB)\nstatic int goodix_thp_fb_notifier_callback", "#elif 0\nstatic int goodix_thp_fb_notifier_callback", "goodix_thp.c disable legacy FB notifier fn")
+replace_once(
+    THP_C,
+    "        core_data->frame_mmap_list.buf = kmalloc(MMAP_BUFFER_SIZE, GFP_KERNEL);",
+    """        core_data->frame_mmap_list.buf = alloc_pages_exact(PAGE_ALIGN(MMAP_BUFFER_SIZE), GFP_KERNEL | __GFP_ZERO);
+        if (!core_data->frame_mmap_list.buf)
+                return -ENOMEM;
+        atomic_set(&core_data->thp_opened, 0);
+        core_data->target_report_rate = REPORT_RATE_CMD_360HZ;""",
+    "goodix_thp.c page-aligned mmap buf + init dual-mode state",
+)
+replace_once(
+    THP_C,
+    "        INIT_DELAYED_WORK(&core_data->post_resume_work, goodix_ts_mmi_post_resume);",
+    "        INIT_DELAYED_WORK(&core_data->post_resume_work, goodix_thp_post_resume_360hz);",
+    "goodix_thp.c wire 360Hz post_resume_work",
+)
+replace_once(
+    THP_C,
+    """        if (core_data->ts_dev->board_data.stylus_interpolation_ctrl) {
+                core_data->rate_configs = parse_stylus_report_rate_config(tdev->dev, &core_data->config_count);
+                if (!core_data->rate_configs) {
+                        ts_err(tdev->dev, "Failed to parse stylus rate config");
+                        goto err_irq_setup;
+                }
+        }""",
+    "        /* stylus_interpolation_ctrl not used on avr */",
+    "goodix_thp.c drop stylus_report_rate_config parse",
+)
+replace_once(
+    THP_C,
+    """#elif IS_ENABLED(CONFIG_FB)
+        core_data->pm_notif.notifier_call = goodix_thp_fb_notifier_callback;
+        r = fb_register_client(&core_data->pm_notif);
+        if (r < 0)
+                ts_err(tdev->dev, "[FB]Unable to register fb_notifier, ret:%d", r);
+#endif""",
+    """#endif
+        goodix_thp_fb_init(core_data);
+        if (drm_is_panel_follower(&core_data->sdev->dev)) {
+                core_data->panel_follower.funcs = &goodix_thp_pf_funcs;
+                if (!drm_panel_add_follower(&core_data->sdev->dev, &core_data->panel_follower))
+                        core_data->panel_follower_added = true;
+        }
+        if (core_data->fb && core_data->fb->ready) {
+                core_data->fallback_active = true;
+                goodix_thp_set_irq_enable(core_data, IRQ_ENABLE_FLAG);
+                ts_info(tdev->dev, "boot touch active (kernel fallback -> awaiting odm_tsc)");
+        }""",
+    "goodix_thp.c init fallback solver + drm_panel_follower in probe",
+)
+replace_once(
+    THP_C,
+    """#elif IS_ENABLED(CONFIG_FB)
+        fb_unregister_client(&core_data->pm_notif);
+#endif
+        kfree_safe(core_data->frame_mmap_list.buf);
+        if (core_data->ts_dev->board_data.stylus_interpolation_ctrl && core_data->rate_configs) {
+                free_stylus_report_rate_config(core_data->rate_configs);
+        }""",
+    """#endif
+        if (core_data->panel_follower_added)
+                drm_panel_remove_follower(&core_data->panel_follower);
+        if (core_data->frame_mmap_list.buf) {
+                free_pages_exact(core_data->frame_mmap_list.buf, PAGE_ALIGN(MMAP_BUFFER_SIZE));
+                core_data->frame_mmap_list.buf = NULL;
+        }""",
+    "goodix_thp.c clean remove for panel_follower + pages_exact",
+)
+replace_once(
+    THP_C,
+    """                kfree_safe(core_data->frame_mmap_list.buf);""",
+    """                if (core_data->frame_mmap_list.buf) {
+                        free_pages_exact(core_data->frame_mmap_list.buf, PAGE_ALIGN(MMAP_BUFFER_SIZE));
+                        core_data->frame_mmap_list.buf = NULL;
+                }""",
+    "goodix_thp.c free pages_exact on probe error",
+)
+replace_once(
+    THP_C,
+    "static int goodix_thp_probe(struct platform_device *pdev)",
+    """static int goodix_thp_pf_disabling(struct drm_panel_follower *follower)
+{
+        struct goodix_thp_core *cd = container_of(follower, struct goodix_thp_core, panel_follower);
+        u8 val[2] = { NOTIFY_TYPE_SCREEN, 0 };
+
+        if (atomic_read(&cd->thp_opened) > 0)
+                put_frame_list(cd, REQUEST_TYPE_NOTIFY, val, sizeof(val));
+        else
+                goodix_thp_suspend(cd);
+        return 0;
+}
+
+static int goodix_thp_pf_enabled(struct drm_panel_follower *follower)
+{
+        struct goodix_thp_core *cd = container_of(follower, struct goodix_thp_core, panel_follower);
+        u8 val[2] = { NOTIFY_TYPE_SCREEN, 1 };
+
+        if (atomic_read(&cd->thp_opened) > 0) {
+                put_frame_list(cd, REQUEST_TYPE_NOTIFY, val, sizeof(val));
+        } else {
+                goodix_thp_resume(cd);
+                if (cd->fallback_active)
+                        goodix_thp_fb_recal(cd);
+        }
+        return 0;
+}
+
+static const struct drm_panel_follower_funcs goodix_thp_pf_funcs = {
+        .panel_disabling = goodix_thp_pf_disabling,
+        .panel_enabled = goodix_thp_pf_enabled,
+};
+
+static int goodix_thp_probe(struct platform_device *pdev)""",
+    "goodix_thp.c add static drm_panel_follower callbacks before probe",
+)
+replace_once(
+    THP_C,
+    "static int goodix_ts_stylus_clk_init(struct goodix_thp_core *core_data)",
+    "static __maybe_unused int goodix_ts_stylus_clk_init(struct goodix_thp_core *core_data)",
+    "goodix_thp.c mark stylus_clk_init maybe_unused",
+)
+# Also remove `static int goodix_thp_input_agent_ioctl_get_events` missing prototype warning
+replace_once(
+    THP_C,
+    "int goodix_thp_input_agent_ioctl_get_events(",
+    "static int goodix_thp_input_agent_ioctl_get_events(",
+    "goodix_thp.c make get_events static",
+)
+replace_once(
+    THP_C,
+    "int goodix_thp_enter_tui(void)",
+    "static __maybe_unused int goodix_thp_enter_tui(void)",
+    "goodix_thp.c static enter_tui",
+)
+replace_once(
+    THP_C,
+    "EXPORT_SYMBOL_GPL(goodix_thp_enter_tui);\n",
+    "",
+    "goodix_thp.c drop enter_tui export",
+)
+replace_once(
+    THP_C,
+    "int goodix_thp_exit_tui(void)",
+    "static __maybe_unused int goodix_thp_exit_tui(void)",
+    "goodix_thp.c static exit_tui",
+)
+replace_once(
+    THP_C,
+    "EXPORT_SYMBOL_GPL(goodix_thp_exit_tui);\n",
+    "",
+    "goodix_thp.c drop exit_tui export",
+)
+replace_once(
+    THP_C,
+    "const struct device_type tp_dev_type ={",
+    "static const struct device_type tp_dev_type = {",
+    "goodix_thp.c make tp_dev_type static",
+)
+
+OLD_TS_KCFG = """config TOUCHSCREEN_HIDEEP"""
+NEW_TS_KCFG = """source "drivers/input/touchscreen/goodix_thp/Kconfig"
+
+config TOUCHSCREEN_HIDEEP"""
+replace_once(TS_KCONFIG, OLD_TS_KCFG, NEW_TS_KCFG, "touchscreen/Kconfig source goodix_thp/Kconfig")
+
+OLD_TS_MK = """obj-$(CONFIG_TOUCHSCREEN_GOODIX_GT9896)\t\t+= goodix_gt9896.o"""
+NEW_TS_MK = """obj-$(CONFIG_TOUCHSCREEN_GOODIX_GT9896)\t\t+= goodix_gt9896.o
+obj-$(CONFIG_TOUCHSCREEN_GOODIX_THP)\t\t+= goodix_thp/"""
+replace_once(TS_MAKEFILE, OLD_TS_MK, NEW_TS_MK, "touchscreen/Makefile add goodix_thp/")
+
+print("[fix_avr] all Stage 1+2+3+4+5+6+7 (fix47) fixes applied successfully")

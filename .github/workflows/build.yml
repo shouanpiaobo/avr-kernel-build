@@ -31,6 +31,17 @@ jobs:
         run: |
           git clone --depth 1 -b perpetua/v7.3 https://github.com/denialwm/linux-perpetua.git k
 
+      - name: Get Motorola goodix_thp driver
+        run: |
+          git clone --depth 1 --filter=blob:none --sparse -b android-16-release-w3wb36.36-48-5 \
+            https://github.com/MotorolaMobilityLLC/motorola-kernel-modules.git moto-kmod
+          git -C moto-kmod sparse-checkout set drivers/input/touchscreen/goodix_thp
+          mkdir -p k/drivers/input/touchscreen/goodix_thp
+          cp moto-kmod/drivers/input/touchscreen/goodix_thp/goodix_thp.h \
+             moto-kmod/drivers/input/touchscreen/goodix_thp/goodix_thp.c \
+             moto-kmod/drivers/input/touchscreen/goodix_thp/goodix_thp_spi.c \
+             k/drivers/input/touchscreen/goodix_thp/
+
       - name: Apply avr port patch
         run: |
           cd k
@@ -81,7 +92,7 @@ jobs:
           chmod 755 "tail-stage/$REL/libexec/stock-firmware"
           cat > "tail-stage/$REL/stock-firmware.conf" << 'EOF'
           release=avr-stock
-          mounts="vendor=super/vendor$slot vendor_a=super/vendor_a modem=modem$slot modem_a=modem_a"
+          mounts="vendor=super/vendor$slot vendor_a=super/vendor_a system=super/system$slot system_a=super/system_a modem=modem$slot modem_a=modem_a"
           firmware="qcom=modem/image:modem_a/image:vendor/firmware:vendor_a/firmware"
           files="aw88261_acf.bin=vendor/firmware/aw882xx_acf.bin"
           required=""
@@ -192,6 +203,115 @@ jobs:
           WantedBy=multi-user.target
           EOF
           ln -s ../avr-diag.service "tail-stage/$REL/systemd/system/multi-user.target.wants/avr-diag.service"
+          # fix47: Run stock Lenovo/Motorola Goodix THP daemon (odm_tsc + libgdix_tsc.so) in a clean bionic chroot
+          cat > "tail-stage/$REL/libexec/odm-tsc-run" << 'EOF'
+          #!/bin/sh
+          set -eu
+          LOG=/run/odm-tsc.log
+          exec > "$LOG" 2>&1
+          echo "=== odm-tsc-run start: $(date) ==="
+
+          for i in $(seq 1 40); do
+            [ -c /dev/thp ] && [ -c /dev/input_agent ] && break
+            sleep 0.5
+          done
+          if [ ! -c /dev/thp ] || [ ! -c /dev/input_agent ]; then
+            echo "ERROR: /dev/thp or /dev/input_agent missing"
+            exit 1
+          fi
+
+          VENDOR=""
+          SYSROOT=""
+          for i in $(seq 1 40); do
+            for v in /run/stock-firmware/vendor /run/stock-firmware/vendor_a; do
+              if [ -x "$v/bin/odm_tsc" ] && [ -r "$v/lib64/libgdix_tsc.so" ]; then
+                VENDOR="$v"
+                break
+              fi
+            done
+            for s in /run/stock-firmware/system/system /run/stock-firmware/system \
+                     /run/stock-firmware/system_a/system /run/stock-firmware/system_a; do
+              if [ -x "$s/bin/bootstrap/linker64" ] && [ -d "$s/lib64/bootstrap" ]; then
+                SYSROOT="$s"
+                break
+              fi
+            done
+            [ -n "$VENDOR" ] && [ -n "$SYSROOT" ] && break
+            sleep 0.5
+          done
+
+          if [ -z "$VENDOR" ] || [ -z "$SYSROOT" ]; then
+            echo "ERROR: stock vendor='$VENDOR' or system='$SYSROOT' not ready"
+            ls -la /run/stock-firmware/ 2>&1 || true
+            exit 1
+          fi
+          echo "Using VENDOR=$VENDOR SYSROOT=$SYSROOT"
+
+          ROOT=/run/odm-tsc
+          for m in dev proc sys vendor mnt/syslib; do
+            umount -l "$ROOT/$m" 2>/dev/null || true
+          done
+          rm -rf "$ROOT/system"
+          mkdir -p "$ROOT/dev" "$ROOT/proc" "$ROOT/sys" "$ROOT/vendor" "$ROOT/mnt/syslib" \
+                   "$ROOT/system/bin" "$ROOT/system/lib64/bootstrap" \
+                   "$ROOT/data/vendor/touchscreen/fw" "$ROOT/data/vendor/touchscreen/logs" \
+                   "$ROOT/data/vendor/touchscreen/rawdata" "$ROOT/data/vendor/touchrec"
+
+          mount --bind /dev "$ROOT/dev"
+          mount --bind /proc "$ROOT/proc"
+          mount --bind /sys "$ROOT/sys"
+          mount --bind "$VENDOR" "$ROOT/vendor"
+          mount -o remount,ro,bind "$ROOT/vendor" 2>/dev/null || true
+          mount --bind "$SYSROOT/lib64" "$ROOT/mnt/syslib"
+          mount -o remount,ro,bind "$ROOT/mnt/syslib" 2>/dev/null || true
+
+          cp -f "$SYSROOT/bin/bootstrap/linker64" "$ROOT/system/bin/linker64"
+          chmod 755 "$ROOT/system/bin/linker64"
+
+          for f in "$SYSROOT"/lib64/bootstrap/*.so; do
+            [ -e "$f" ] || continue
+            b=$(basename "$f")
+            cp -fL "$f" "$ROOT/system/lib64/bootstrap/$b"
+            cp -fL "$f" "$ROOT/system/lib64/$b"
+          done
+
+          for f in "$ROOT"/mnt/syslib/*.so; do
+            [ -e "$f" ] || continue
+            b=$(basename "$f")
+            [ -e "$ROOT/system/lib64/$b" ] || ln -s "/mnt/syslib/$b" "$ROOT/system/lib64/$b"
+          done
+
+          if [ -d "$VENDOR/etc/thp" ]; then
+            cp -f "$VENDOR"/etc/thp/* "$ROOT/data/vendor/touchscreen/fw/" 2>/dev/null || true
+          fi
+
+          chmod 0666 /dev/thp /dev/input_agent
+          echo "Launching chroot $ROOT /vendor/bin/odm_tsc"
+          export LD_LIBRARY_PATH=/vendor/lib64:/system/lib64:/system/lib64/bootstrap
+          exec chroot "$ROOT" /vendor/bin/odm_tsc
+          EOF
+          chmod 755 "tail-stage/$REL/libexec/odm-tsc-run"
+          cat > "tail-stage/$REL/systemd/system/odm-tsc.service" << 'EOF'
+          [Unit]
+          Description=Stock Goodix THP Touch Daemon (odm_tsc)
+          After=local-fs.target stock-firmware.service
+          Wants=stock-firmware.service
+          StartLimitIntervalSec=60
+          StartLimitBurst=5
+
+          [Service]
+          Type=simple
+          ExecStart=/bin/sh -c 'exec /usr/lib/modules/$(uname -r)/libexec/odm-tsc-run'
+          Restart=on-failure
+          RestartSec=3
+          CPUSchedulingPolicy=fifo
+          CPUSchedulingPriority=49
+          OOMScoreAdjust=-900
+
+          [Install]
+          WantedBy=multi-user.target
+          EOF
+          ln -s ../odm-tsc.service "tail-stage/$REL/systemd/system/multi-user.target.wants/odm-tsc.service"
           # Stage 6b: rmtfs unit ships DevicePolicy=closed + DeviceAllow=block-sd, which does not
           # cover UFS partitions (/dev/sdf*) -> open() returns EPERM and the modem crashes with
           # "EFS: rmts_get_buffer api failed". Clear the device policy so rmtfs can read EFS.
