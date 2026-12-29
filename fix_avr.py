@@ -4279,6 +4279,22 @@ replace_once(
 # Patch goodix_thp_spi.c
 replace_once(THP_SPI_C, '#include <linux/mmi_device.h>\n', '', "goodix_thp_spi.c drop mmi_device.h")
 replace_once(THP_SPI_C, '#include "goodix_thp.h"\n', '#include "goodix_thp.h"\n#include <linux/string.h>\n', "goodix_thp_spi.c add linux/string.h (strncpy)")
+# Linux 7.3 dropped strncpy(); use strscpy for array destinations and memcpy where a fixed length is copied
+for _old, _new, _label in [
+    ("strncpy(board_data->avdd_name,\n                                name_tmp, sizeof(board_data->avdd_name));",
+     "strscpy(board_data->avdd_name, name_tmp);",
+     "goodix_thp_spi.c avdd_name strscpy"),
+    ("strncpy(board_data->iovdd_name,\n                                name_tmp, sizeof(board_data->iovdd_name));",
+     "strscpy(board_data->iovdd_name, name_tmp);",
+     "goodix_thp_spi.c iovdd_name strscpy"),
+    ('strncpy(custom_info, "H018AM2900", len);',
+     'strscpy(custom_info, "H018AM2900");',
+     "goodix_thp_spi.c custom_info strscpy"),
+    ("strncpy(buf, custom_info, len);",
+     "memcpy(buf, custom_info, len);",
+     "goodix_thp_spi.c custom info buf memcpy"),
+]:
+    replace_once(THP_SPI_C, _old, _new, _label)
 replace_once(
     THP_SPI_C,
     "u32 checksum16_u32(const u8 *data, int size)",
