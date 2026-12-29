@@ -4362,38 +4362,58 @@ replace_once(
 )
 replace_once(
     THP_SPI_C,
+    "        int retry = 3;\n        u8 tx_buf[5] = {0};",
+    "        int retry = 5;\n        u8 tx_buf[5] = {0};",
+    "goodix_thp_spi.c increase SPI confirm retries to 5",
+)
+replace_once(
+    THP_SPI_C,
     """        /* get ic version */
         goodix_thp_get_ic_version(tdev);""",
     """        /* get ic version + parse GT9916K IC info at 0x10070 for fallback solver */
         goodix_thp_get_ic_version(tdev);
         if (tdev->board_data.chip_type == CHIP_TYPE_9916) {
-                u8 *ic = kzalloc(400, GFP_KERNEL);
+                u8 *ic = kzalloc(1024, GFP_KERNEL);
                 __le16 lraw = 0;
 
                 if (ic && !goodix_thp_spi_read(tdev, 0x10070, (u8 *)&lraw, 2)) {
                         u16 ilen = le16_to_cpu(lraw);
 
-                        if (ilen >= 64 && ilen < 400 &&
-                            !goodix_thp_spi_read(tdev, 0x10070, ic, ilen) &&
-                            !checksum16_cmp(ic, ilen, GOODIX_LE_MODE)) {
-                                unsigned int off = 2 + 16 + 10;
-                                int k;
+                        if (ilen >= 64 && ilen < 1024 &&
+                            !goodix_thp_spi_read(tdev, 0x10070, ic, ilen)) {
+                                u32 csum = 0;
+                                unsigned int ci;
 
-                                tdev->board_data.fb_drv_num = ic[off];
-                                tdev->board_data.fb_sen_num = ic[off + 1];
-                                off += 4;
-                                for (k = 0; k < 5 && off < ilen; k++)
-                                        off += 1 + ic[off] * 2;
-                                if (off + 32 <= ilen) {
-                                        tdev->board_data.fb_cmd_addr = get_unaligned_le32(&ic[off]);
-                                        tdev->board_data.fb_frame_addr = get_unaligned_le32(&ic[off + 28]);
-                                        ts_info(tdev->dev, "fallback ic_info: %ux%u frame=0x%x cmd=0x%x",
-                                                tdev->board_data.fb_drv_num, tdev->board_data.fb_sen_num,
-                                                tdev->board_data.fb_frame_addr, tdev->board_data.fb_cmd_addr);
+                                for (ci = 0; ci + 2 < ilen; ci++)
+                                        csum += ic[ci];
+                                if ((u16)csum == get_unaligned_le16(&ic[ilen - 2])) {
+                                        unsigned int off = 2 + 16 + 10;
+                                        int k;
+
+                                        tdev->board_data.fb_drv_num = ic[off];
+                                        tdev->board_data.fb_sen_num = ic[off + 1];
+                                        off += 4;
+                                        for (k = 0; k < 5 && off < ilen; k++)
+                                                off += 1 + ic[off] * 2;
+                                        if (off + 28 <= ilen) {
+                                                tdev->board_data.fb_cmd_addr = get_unaligned_le32(&ic[off]);
+                                                tdev->board_data.fb_frame_addr = get_unaligned_le32(&ic[off + 24]);
+                                                ts_info(tdev->dev, "fallback ic_info: %ux%u frame=0x%x cmd=0x%x",
+                                                        tdev->board_data.fb_drv_num, tdev->board_data.fb_sen_num,
+                                                        tdev->board_data.fb_frame_addr, tdev->board_data.fb_cmd_addr);
+                                        }
                                 }
                         }
                 }
                 kfree(ic);
+                if (tdev->board_data.fb_drv_num != 17 || tdev->board_data.fb_sen_num != 38 ||
+                    tdev->board_data.fb_frame_addr < 0x10000) {
+                        tdev->board_data.fb_drv_num = 17;
+                        tdev->board_data.fb_sen_num = 38;
+                        tdev->board_data.fb_cmd_addr = 0x10174;
+                        tdev->board_data.fb_frame_addr = 0x10400;
+                        ts_info(tdev->dev, "fallback ic_info using GT9916K defaults: 17x38 frame=0x10400");
+                }
         }""",
     "goodix_thp_spi.c parse GT9916K fallback ic_info",
 )

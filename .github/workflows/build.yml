@@ -203,11 +203,28 @@ jobs:
           WantedBy=multi-user.target
           EOF
           ln -s ../avr-diag.service "tail-stage/$REL/systemd/system/multi-user.target.wants/avr-diag.service"
-          # fix48: Run stock Lenovo/Motorola Goodix THP daemon (odm_tsc + libgdix_tsc.so) in a clean bionic chroot
+          # fix49: Load goodix_thp_drv.ko before denial.service so Zero-Brick touch is live on lock screen,
+          # then hand off to stock Lenovo/Motorola odm_tsc + libgdix_tsc.so in bionic chroot
+          cat > "tail-stage/$REL/systemd/system/goodix-thp-load.service" << 'EOF'
+          [Unit]
+          Description=Load Goodix THP touchscreen driver before Denial
+          After=systemd-modules-load.service systemd-journald.service
+          Before=denial.service
+
+          [Service]
+          Type=oneshot
+          ExecStart=/bin/sh -c 'modprobe goodix_thp_drv || true'
+          RemainAfterExit=yes
+
+          [Install]
+          WantedBy=multi-user.target
+          EOF
+          ln -s ../goodix-thp-load.service "tail-stage/$REL/systemd/system/multi-user.target.wants/goodix-thp-load.service"
           cat > "tail-stage/$REL/libexec/odm-tsc-run" << 'EOF'
           #!/bin/sh
           set -eu
-          LOG=/run/odm-tsc.log
+          LOG=/var/log/odm-tsc.log
+          ln -sf "$LOG" /run/odm-tsc.log 2>/dev/null || true
           exec > "$LOG" 2>&1
           echo "=== odm-tsc-run start: $(date) ==="
 
@@ -218,7 +235,7 @@ jobs:
           done
           if [ ! -c /dev/thp ] || [ ! -c /dev/input_agent ]; then
             echo "ERROR: /dev/thp or /dev/input_agent missing"
-            cp -f "$LOG" /var/log/odm-tsc.log 2>/dev/null || true
+            sync
             exit 1
           fi
           echo "Pre-launch mode: $(cat /sys/devices/platform/goodix_thp.0/mode 2>/dev/null || echo unknown)"
@@ -246,7 +263,7 @@ jobs:
           if [ -z "$VENDOR" ] || [ -z "$SYSROOT" ]; then
             echo "ERROR: stock vendor='$VENDOR' or system='$SYSROOT' not ready"
             ls -la /run/stock-firmware/ 2>&1 || true
-            cp -f "$LOG" /var/log/odm-tsc.log 2>/dev/null || true
+            sync
             exit 1
           fi
           echo "Using VENDOR=$VENDOR SYSROOT=$SYSROOT"
@@ -291,7 +308,6 @@ jobs:
 
           chmod 0666 /dev/thp /dev/input_agent
           echo "Launching chroot $ROOT /vendor/bin/odm_tsc"
-          cp -f "$LOG" /var/log/odm-tsc.log 2>/dev/null || true
           sync
           export LD_LIBRARY_PATH=/vendor/lib64:/system/lib64:/system/lib64/bootstrap
           exec chroot "$ROOT" /vendor/bin/odm_tsc
@@ -306,7 +322,7 @@ jobs:
 
           [Service]
           Type=simple
-          ExecStartPre=/bin/sleep 6
+          ExecStartPre=/bin/sleep 4
           ExecStart=/bin/sh -c 'exec /usr/lib/modules/$(uname -r)/libexec/odm-tsc-run'
           Restart=on-failure
           RestartSec=3
