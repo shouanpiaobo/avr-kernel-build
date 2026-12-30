@@ -132,8 +132,8 @@ jobs:
             echo "=== DRM / BACKLIGHT ==="
             ls -la /dev/dri/ /sys/class/backlight/ 2>&1
             for f in /sys/class/drm/card*-*/status; do [ -e "$f" ] && echo "$f: $(cat "$f")"; done
-            echo "=== DISPLAY / TOUCH / RPMH DMESG ==="
-            dmesg | grep -iE 'phone-init|stock-firmware|BOE|dispcc|mdss|dpu|dsi|ili97701|panel|backlight|drm|goodix|thp|rpmh-reg|vreg_l' | tail -n 100
+            echo "=== DISPLAY / TOUCH / FP / RPMH DMESG ==="
+            dmesg | grep -iE 'phone-init|stock-firmware|BOE|dispcc|mdss|dpu|dsi|ili97701|panel|backlight|drm|goodix|thp|tee_fp|tee-fp|fp_illum|rpmh-reg|vreg_l' | tail -n 100
           } > /run/avr-stage5.log 2>&1
           cp /run/avr-stage5.log /var/log/avr-display.log 2>/dev/null || true
           journalctl -u denial.service -n 30 --no-pager -o cat >> /var/log/avr-display.log 2>&1 || true
@@ -143,7 +143,7 @@ jobs:
               [ -e "$r/name" ] && echo "$(basename "$r"): name=$(cat "$r/name") state=$(cat "$r/state")"
             done
             echo "=== RMTFS / POWER SUPPLY / NET ==="
-            ls -la /dev/qcom_rmtfs_mem* /sys/class/power_supply/ 2>&1
+            ls -la /dev/qcom_rmtfs_mem* /dev/tee_fp /dev/fp_illumination /sys/class/power_supply/ 2>&1
             for p in /sys/class/power_supply/*; do
               [ -e "$p/capacity" ] && echo "$(basename "$p"): cap=$(cat "$p/capacity") status=$(cat "$p/status" 2>/dev/null)"
             done
@@ -153,8 +153,8 @@ jobs:
             echo "=== DMAIL / RMTFS / TQFTPSERV ==="
             systemctl is-active dmail.service rmtfs.service tqftpserv.service 2>&1 || true
             journalctl -u dmail.service -u rmtfs.service -u tqftpserv.service -n 40 --no-pager -o cat 2>&1 || true
-            echo "=== MODEM / IPA / ADSP / SOCCP / BATTMGR DMESG ==="
-            dmesg | grep -iE 'remoteproc|qcom_q6v5|mpss|modem|ipa|rmtfs|qrtr|pd.mapper|adsp|soccp|glink|battmgr|smp2p' | tail -n 120
+            echo "=== MODEM / IPA / ADSP / SOCCP / BATTMGR / MOTO90W DMESG ==="
+            dmesg | grep -iE 'remoteproc|qcom_q6v5|mpss|modem|ipa|rmtfs|qrtr|pd.mapper|adsp|soccp|glink|battmgr|moto|smp2p' | tail -n 120
           } > /var/log/avr-modem.log 2>&1 || true
           sync
           sleep 10
@@ -175,9 +175,9 @@ jobs:
           chmod 755 "tail-stage/$REL/libexec/avr-diag.sh"
           mkdir -p "tail-stage/$REL/denial"
           cat > "tail-stage/$REL/denial/outputs.conf" << 'EOF'
-          # Lenovo Legion Y70 (2026) 1440x3168 (~520 ppi) 2x HiDPI (720x1584 logical)
+          # Lenovo Legion Y70 (2026) 1440x3168 (~520 ppi) 2x HiDPI (720x1584 logical), 144Hz
           DSI-1=0,0
-          mode=DSI-1,1440,3168,120000
+          mode=DSI-1,1440,3168,144000
           scale=DSI-1,2
           primary=DSI-1
           Unknown-1=0,0
@@ -275,7 +275,7 @@ jobs:
           for m in dev proc sys vendor mnt/syslib; do
             umount -l "$ROOT/$m" 2>/dev/null || true
           done
-          rm -rf "$ROOT/system"
+          rm -rf "$ROOT/system" "$ROOT/vendor-ovr"
           mkdir -p "$ROOT/dev" "$ROOT/proc" "$ROOT/sys" "$ROOT/vendor" "$ROOT/mnt/syslib" \
                    "$ROOT/system/bin" "$ROOT/system/lib64/bootstrap" \
                    "$ROOT/data/vendor/touchscreen/fw" "$ROOT/data/vendor/touchscreen/logs" \
@@ -284,8 +284,15 @@ jobs:
           mount --bind /dev "$ROOT/dev"
           mount --bind /proc "$ROOT/proc"
           mount --bind /sys "$ROOT/sys"
-          mount --bind "$VENDOR" "$ROOT/vendor"
-          mount -o remount,ro,bind "$ROOT/vendor" 2>/dev/null || true
+          if [ ! -e "$VENDOR/lib64/libgdix_tsa.so" ] && [ -e "$VENDOR/lib64/libgdix_tsa_avr.so" ]; then
+            mkdir -p "$ROOT/vendor-ovr/upper/lib64" "$ROOT/vendor-ovr/work"
+            ln -sf libgdix_tsa_avr.so "$ROOT/vendor-ovr/upper/lib64/libgdix_tsa.so"
+            mount -t overlay overlay -o "lowerdir=$VENDOR,upperdir=$ROOT/vendor-ovr/upper,workdir=$ROOT/vendor-ovr/work" "$ROOT/vendor"
+            echo "Mounted vendor overlayfs: libgdix_tsa.so -> libgdix_tsa_avr.so"
+          else
+            mount --bind "$VENDOR" "$ROOT/vendor"
+            mount -o remount,ro,bind "$ROOT/vendor" 2>/dev/null || true
+          fi
           mount --bind "$SYSROOT/lib64" "$ROOT/mnt/syslib"
           mount -o remount,ro,bind "$ROOT/mnt/syslib" 2>/dev/null || true
 
