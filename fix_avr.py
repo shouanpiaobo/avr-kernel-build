@@ -363,8 +363,8 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 
 \t\tvreg_l9b_3p3: ldo9 {
 \t\t\tregulator-name = "vreg_l9b_3p3";
-\t\t\tregulator-min-microvolt = <3300000>;
-\t\t\tregulator-max-microvolt = <3300000>;
+\t\t\tregulator-min-microvolt = <3304000>;
+\t\t\tregulator-max-microvolt = <3304000>;
 \t\t\tregulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 \t\t};
 
@@ -4634,7 +4634,7 @@ NEW_ICC_MK2 = "obj-$(CONFIG_INTERCONNECT_QCOM_MOLOKAI) += qnoc-molokai.o\nobj-$(
 replace_once(ICC_MAKEFILE, OLD_ICC_MK2, NEW_ICC_MK2, "icc qcom Makefile molokai obj")
 
 OLD_CFG7B = "CONFIG_BATTERY_QCOM_BATTMGR=m"
-NEW_CFG7B = """CONFIG_LOCALVERSION="-avr51"
+NEW_CFG7B = """CONFIG_LOCALVERSION="-avr52"
 CONFIG_BATTERY_QCOM_BATTMGR=m
 CONFIG_INTERCONNECT_QCOM_MOLOKAI=y
 CONFIG_PSTORE=y
@@ -6890,4 +6890,4 @@ replace_once(
     "qcom_battmgr.c register Motorola OEM glink client",
 )
 
-print("[fix_avr] all Stage 1+2+3+4+5+6+7+8 (fix51: 90W + Goodix FP + 360Hz/144Hz) fixes applied successfully")
+print("[fix_avr] all Stage 1+2+3+4+5+6+7+8 (fix52: 90W + Goodix FP ldo9 8mV fix + 360Hz/144Hz) fixes applied successfully")
