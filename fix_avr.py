@@ -2336,6 +2336,182 @@ replace_once(
     "alor-avr-base.dts aw88261_b Right sound-name-prefix",
 )
 
+# --- fix54: Y70 has no WCD939x chip on board (only dual aw88261 I2S speakers + VA DMICs);
+# removing phantom wcd939x prevents -110 timeout from aborting snd-sc8280xp card probe ---
+replace_once(
+    DTS,
+    """&swr1 {
+	wcd_rx: codec@0,4 {
+		compatible = "sdw20217010e00";
+		reg = <0 4>;
+		qcom,rx-port-mapping = <1 2 3 4 5 9>;
+	};
+};
+
+&swr2 {
+	wcd_tx: codec@0,3 {
+		compatible = "sdw20217010e00";
+		reg = <0 3>;
+		qcom,tx-port-mapping = <2 2 3 4>;
+	};
+};
+
+/ {
+	sound {
+		compatible = "qcom,kaanapali-sndcard", "qcom,sm8450-sndcard";
+		model = "Lenovo Legion Y70";
+
+		pinctrl-0 = <&i2s0_sck_active>, <&i2s0_ws_active>,
+			    <&i2s0_sd0_active>, <&i2s0_sd1_active>;
+		pinctrl-names = "default";
+
+		audio-routing = "IN1_HPHL", "HPHL_OUT",
+				"IN2_HPHR", "HPHR_OUT",
+				"AMIC2", "MIC BIAS2",
+				"VA DMIC0", "MIC BIAS1",
+				"VA DMIC1", "MIC BIAS1",
+				"VA DMIC2", "MIC BIAS3",
+				"VA DMIC3", "MIC BIAS3",
+				"TX SWR_INPUT1", "ADC2_OUTPUT";
+
+		va-dai-link {
+			link-name = "VA Capture";
+
+			codec {
+				sound-dai = <&lpass_vamacro 0>;
+			};
+
+			cpu {
+				sound-dai = <&q6apmbedai VA_CODEC_DMA_TX_0>;
+			};
+
+			platform {
+				sound-dai = <&q6apm>;
+			};
+		};
+
+		primary-i2s-dai-link {
+			link-name = "Primary MI2S Playback";
+
+			cpu {
+				sound-dai = <&q6apmbedai PRIMARY_MI2S_RX>;
+			};
+
+			codec {
+				sound-dai = <&aw88261_a>, <&aw88261_b>;
+			};
+
+			platform {
+				sound-dai = <&q6apm>;
+			};
+		};
+
+		wcd-capture-dai-link {
+			link-name = "WCD Capture";
+
+			codec {
+				sound-dai = <&wcd939x 1>, <&swr2 0>, <&lpass_txmacro 0>;
+			};
+
+			cpu {
+				sound-dai = <&q6apmbedai TX_CODEC_DMA_TX_3>;
+			};
+
+			platform {
+				sound-dai = <&q6apm>;
+			};
+		};
+
+		wcd-playback-dai-link {
+			link-name = "WCD Playback";
+
+			codec {
+				sound-dai = <&wcd939x 0>, <&swr1 0>, <&lpass_rxmacro 0>;
+			};
+
+			cpu {
+				sound-dai = <&q6apmbedai RX_CODEC_DMA_RX_0>;
+			};
+
+			platform {
+				sound-dai = <&q6apm>;
+			};
+		};
+	};
+
+	wcd939x: audio-codec {
+		compatible = "qcom,wcd9395-codec", "qcom,wcd9390-codec";
+
+		pinctrl-0 = <&avr_wcd_default>;
+		pinctrl-names = "default";
+
+		qcom,micbias1-microvolt = <1800000>;
+		qcom,micbias2-microvolt = <1800000>;
+		qcom,micbias3-microvolt = <1800000>;
+		qcom,micbias4-microvolt = <1800000>;
+		qcom,mbhc-buttons-vthreshold-microvolt = <75000 150000 237000 500000
+							  500000 500000 500000 500000>;
+		qcom,mbhc-headset-vthreshold-microvolt = <1700000>;
+		qcom,mbhc-headphone-vthreshold-microvolt = <50000>;
+		qcom,rx-device = <&wcd_rx>;
+		qcom,tx-device = <&wcd_tx>;
+
+		reset-gpios = <&tlmm 161 GPIO_ACTIVE_LOW>;
+
+		vdd-buck-supply = <&avr_audio_1p8>;
+		vdd-rxtx-supply = <&avr_audio_1p8>;
+		vdd-io-supply = <&avr_audio_1p8>;
+		vdd-mic-bias-supply = <&avr_audio_bob>;
+		vdd-px-supply = <&avr_audio_1p2>;
+
+		#sound-dai-cells = <1>;
+	};
+};""",
+    """/ {
+	sound {
+		compatible = "qcom,kaanapali-sndcard", "qcom,sm8450-sndcard";
+		model = "Lenovo Legion Y70";
+
+		pinctrl-0 = <&i2s0_sck_active>, <&i2s0_ws_active>,
+			    <&i2s0_sd0_active>, <&i2s0_sd1_active>;
+		pinctrl-names = "default";
+
+		va-dai-link {
+			link-name = "VA Capture";
+
+			codec {
+				sound-dai = <&lpass_vamacro 0>;
+			};
+
+			cpu {
+				sound-dai = <&q6apmbedai VA_CODEC_DMA_TX_0>;
+			};
+
+			platform {
+				sound-dai = <&q6apm>;
+			};
+		};
+
+		primary-i2s-dai-link {
+			link-name = "Primary MI2S Playback";
+
+			cpu {
+				sound-dai = <&q6apmbedai PRIMARY_MI2S_RX>;
+			};
+
+			codec {
+				sound-dai = <&aw88261_a>, <&aw88261_b>;
+			};
+
+			platform {
+				sound-dai = <&q6apm>;
+			};
+		};
+	};
+};""",
+    "alor-avr-base.dts drop phantom wcd939x codec and WCD links",
+)
+
 OLD_SOCCP_PAS = """\tsoccp_pas: remoteproc-soccp@a3380000 {
 \t\tcompatible = "qcom,alor-soccp-pas";
 \t\treg = <0x0 0xa3380000 0x0 0x10000>;
@@ -4693,7 +4869,7 @@ NEW_ICC_MK2 = "obj-$(CONFIG_INTERCONNECT_QCOM_MOLOKAI) += qnoc-molokai.o\nobj-$(
 replace_once(ICC_MAKEFILE, OLD_ICC_MK2, NEW_ICC_MK2, "icc qcom Makefile molokai obj")
 
 OLD_CFG7B = "CONFIG_BATTERY_QCOM_BATTMGR=m"
-NEW_CFG7B = """CONFIG_LOCALVERSION="-avr53"
+NEW_CFG7B = """CONFIG_LOCALVERSION="-avr54"
 CONFIG_BATTERY_QCOM_BATTMGR=m
 CONFIG_INTERCONNECT_QCOM_MOLOKAI=y
 CONFIG_PSTORE=y
@@ -7017,4 +7193,4 @@ replace_once(
     "qcom_battmgr.c default charge_ctrl_end to 100 on SM8550/alor",
 )
 
-print("[fix_avr] all Stage 1+2+3+4+5+6+7+8 (fix53: stereo aw88261 Left/Right + pmic_glink connector/role-switch + moto unplug re-auth + 100% charge cap fix) fixes applied successfully")
+print("[fix_avr] all Stage 1+2+3+4+5+6+7+8 (fix54: drop phantom wcd939x for dual stereo aw88261 speakers + 90W hot-plug + 100% cap) fixes applied successfully")
