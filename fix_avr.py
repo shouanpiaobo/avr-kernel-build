@@ -616,6 +616,26 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\tcompatible = "qcom,kaanapali-pmic-glink", "qcom,pmic-glink";
 \t\t#address-cells = <1>;
 \t\t#size-cells = <0>;
+
+\t\tconnector@0 {
+\t\t\tcompatible = "usb-c-connector";
+\t\t\treg = <0>;
+\t\t\tpower-role = "dual";
+\t\t\tdata-role = "dual";
+
+\t\t\tports {
+\t\t\t\t#address-cells = <1>;
+\t\t\t\t#size-cells = <0>;
+
+\t\t\t\tport@0 {
+\t\t\t\t\treg = <0>;
+
+\t\t\t\t\tpmic_glink_hs_in: endpoint {
+\t\t\t\t\t\tremote-endpoint = <&usb_dwc3_hs>;
+\t\t\t\t\t};
+\t\t\t\t};
+\t\t\t};
+\t\t};
 \t};
 
 \tfingerprint {
@@ -832,7 +852,9 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\tphy-names = "usb2-phy";
 
 \t\tqcom,select-utmi-as-pipe-clk;
-\t\tdr_mode = "peripheral";
+\t\tdr_mode = "otg";
+\t\tusb-role-switch;
+\t\trole-switch-default-mode = "peripheral";
 \t\tmaximum-speed = "high-speed";
 
 \t\tsnps,hird-threshold = /bits/ 8 <0x0>;
@@ -847,6 +869,19 @@ NEW_BASE = """/* Protect TrustZone-locked GPIOs so pinctrl-alor does not trigger
 \t\ttx-fifo-resize;
 \t\tdma-coherent;
 \t\tstatus = "okay";
+
+\t\tports {
+\t\t\t#address-cells = <1>;
+\t\t\t#size-cells = <0>;
+
+\t\t\tport@0 {
+\t\t\t\treg = <0>;
+
+\t\t\t\tusb_dwc3_hs: endpoint {
+\t\t\t\t\tremote-endpoint = <&pmic_glink_hs_in>;
+\t\t\t\t};
+\t\t\t};
+\t\t};
 \t};
 
 \t/* Mainline UFS PHY + Host Controller */
@@ -2276,6 +2311,30 @@ _audio = zlib.decompress(base64.b64decode(AUDIO_DTS_B64)).decode()
 _dts = DTS.read_text(encoding="utf-8")
 if "avr_audio_1p8" not in _dts:
     DTS.write_text(_dts + _audio, encoding="utf-8")
+
+# --- fix53: unique sound-name-prefix for dual aw88261 stereo amps ---
+replace_once(
+    DTS,
+    """	aw88261_a: aw88261@34 {
+		compatible = "awinic,aw88261";
+		reg = <0x34>;""",
+    """	aw88261_a: aw88261@34 {
+		compatible = "awinic,aw88261";
+		reg = <0x34>;
+		sound-name-prefix = "Left";""",
+    "alor-avr-base.dts aw88261_a Left sound-name-prefix",
+)
+replace_once(
+    DTS,
+    """	aw88261_b: aw88261@35 {
+		compatible = "awinic,aw88261";
+		reg = <0x35>;""",
+    """	aw88261_b: aw88261@35 {
+		compatible = "awinic,aw88261";
+		reg = <0x35>;
+		sound-name-prefix = "Right";""",
+    "alor-avr-base.dts aw88261_b Right sound-name-prefix",
+)
 
 OLD_SOCCP_PAS = """\tsoccp_pas: remoteproc-soccp@a3380000 {
 \t\tcompatible = "qcom,alor-soccp-pas";
@@ -4634,7 +4693,7 @@ NEW_ICC_MK2 = "obj-$(CONFIG_INTERCONNECT_QCOM_MOLOKAI) += qnoc-molokai.o\nobj-$(
 replace_once(ICC_MAKEFILE, OLD_ICC_MK2, NEW_ICC_MK2, "icc qcom Makefile molokai obj")
 
 OLD_CFG7B = "CONFIG_BATTERY_QCOM_BATTMGR=m"
-NEW_CFG7B = """CONFIG_LOCALVERSION="-avr52"
+NEW_CFG7B = """CONFIG_LOCALVERSION="-avr53"
 CONFIG_BATTERY_QCOM_BATTMGR=m
 CONFIG_INTERCONNECT_QCOM_MOLOKAI=y
 CONFIG_PSTORE=y
@@ -6483,6 +6542,7 @@ replace_once(
 	bool moto_oem_v1;
 	bool moto_oem_ready;
 	bool moto_oem_configured;
+	bool moto_prev_present;
 	unsigned long moto_last_auth;
 	struct delayed_work moto_chg_work;
 
@@ -6765,19 +6825,31 @@ static void qcom_battmgr_moto_chg_worker(struct work_struct *work)
 
 		battmgr->moto_last_auth = jiffies;
 		WRITE_ONCE(battmgr->moto_oem_configured, true);
-		dev_info(battmgr->dev,
-			 "moto 90W unlock (op=%#x %s): sku=%d hw=%d pd90W=%d th1=%d th2=%d auth=%d\\n",
-			 battmgr->moto_oem_write_op, battmgr->moto_oem_v1 ? "v1" : "v2",
-			 r_sku, r_hw, r_pd, r_th1, r_th2, r_auth);
-	} else if (time_after(jiffies, battmgr->moto_last_auth + 3 * HZ)) {
-		r_auth = qcom_battmgr_moto_send_auth(battmgr);
-		battmgr->moto_last_auth = jiffies;
 		if (!qcom_battmgr_moto_oem_read(battmgr, MOTO_OEM_PROP_CHG_INFO,
 						&info, sizeof(info)))
-			dev_info(battmgr->dev,
-				 "moto 90W chg: present=%d type=%d pmax=%dmW %dmV %dmA auth=%d\\n",
-				 info.chrg_present, info.chrg_type, info.chrg_pmax_mw,
-				 info.chrg_uv / 1000, info.chrg_ua / 1000, r_auth);
+			battmgr->moto_prev_present = !!info.chrg_present;
+		dev_info(battmgr->dev,
+			 "moto 90W unlock (op=%#x %s): sku=%d hw=%d pd90W=%d th1=%d th2=%d auth=%d present=%d\\n",
+			 battmgr->moto_oem_write_op, battmgr->moto_oem_v1 ? "v1" : "v2",
+			 r_sku, r_hw, r_pd, r_th1, r_th2, r_auth, battmgr->moto_prev_present);
+	} else if (time_after(jiffies, battmgr->moto_last_auth + HZ)) {
+		battmgr->moto_last_auth = jiffies;
+		if (!qcom_battmgr_moto_oem_read(battmgr, MOTO_OEM_PROP_CHG_INFO,
+						&info, sizeof(info))) {
+			bool cur_present = !!info.chrg_present;
+
+			if (battmgr->moto_prev_present && !cur_present) {
+				r_auth = qcom_battmgr_moto_send_auth(battmgr);
+				dev_info(battmgr->dev,
+					 "moto 90W unplug re-auth=%d\\n", r_auth);
+			} else if (battmgr->moto_prev_present != cur_present) {
+				dev_info(battmgr->dev,
+					 "moto 90W plug: type=%d pmax=%dmW %dmV %dmA\\n",
+					 info.chrg_type, info.chrg_pmax_mw,
+					 info.chrg_uv / 1000, info.chrg_ua / 1000);
+			}
+			battmgr->moto_prev_present = cur_present;
+		}
 	}
 }
 
@@ -6890,4 +6962,59 @@ replace_once(
     "qcom_battmgr.c register Motorola OEM glink client",
 )
 
-print("[fix_avr] all Stage 1+2+3+4+5+6+7+8 (fix52: 90W + Goodix FP ldo9 8mV fix + 360Hz/144Hz) fixes applied successfully")
+# --- fix53: keep host charge_ctrl_end=100 on Motorola SM8550/alor (ADSP reports dormant 80%) ---
+replace_once(
+    BATTMGR_C,
+    """	if (battmgr->variant == ASUS_BATTMGR_AI2202) {
+		switch (psp) {
+		case POWER_SUPPLY_PROP_CHARGE_CONTROL_START_THRESHOLD:
+			val->intval = READ_ONCE(battmgr->info.charge_ctrl_start);
+			return 0;
+		case POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD:
+			val->intval = READ_ONCE(battmgr->info.charge_ctrl_end);
+			return 0;
+		default:
+			break;
+		}
+	}""",
+    """	if (battmgr->variant == ASUS_BATTMGR_AI2202 ||
+	    battmgr->variant == QCOM_BATTMGR_SM8550) {
+		switch (psp) {
+		case POWER_SUPPLY_PROP_CHARGE_CONTROL_START_THRESHOLD:
+			val->intval = READ_ONCE(battmgr->info.charge_ctrl_start);
+			return 0;
+		case POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD:
+			val->intval = READ_ONCE(battmgr->info.charge_ctrl_end) ?: CHARGE_CTRL_END_THR_MAX;
+			return 0;
+		default:
+			break;
+		}
+	}""",
+    "qcom_battmgr.c return host charge_ctrl thresholds on SM8550/alor",
+)
+
+replace_once(
+    BATTMGR_C,
+    """		.hdr.opcode = cpu_to_le32(BATTMGR_CHG_CTRL_LIMIT_EN),
+		.enable = cpu_to_le32(1),""",
+    """		.hdr.opcode = cpu_to_le32(BATTMGR_CHG_CTRL_LIMIT_EN),
+		.enable = cpu_to_le32(target_soc < CHARGE_CTRL_END_THR_MAX ? 1 : 0),""",
+    "qcom_battmgr.c disable firmware charge limit when target_soc is 100",
+)
+
+replace_once(
+    BATTMGR_C,
+    """	if (battmgr->variant == ASUS_BATTMGR_AI2202) {
+		battmgr->info.charge_ctrl_end = CHARGE_CTRL_END_THR_MAX;
+		return 0;
+	}""",
+    """	if (battmgr->variant == ASUS_BATTMGR_AI2202) {
+		battmgr->info.charge_ctrl_end = CHARGE_CTRL_END_THR_MAX;
+		return 0;
+	}
+	if (battmgr->variant == QCOM_BATTMGR_SM8550)
+		battmgr->info.charge_ctrl_end = CHARGE_CTRL_END_THR_MAX;""",
+    "qcom_battmgr.c default charge_ctrl_end to 100 on SM8550/alor",
+)
+
+print("[fix_avr] all Stage 1+2+3+4+5+6+7+8 (fix53: stereo aw88261 Left/Right + pmic_glink connector/role-switch + moto unplug re-auth + 100% charge cap fix) fixes applied successfully")
