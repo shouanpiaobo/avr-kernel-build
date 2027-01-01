@@ -2508,8 +2508,19 @@ replace_once(
 			};
 		};
 	};
+};
+
+&q6apmbedai {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	dai@10 {
+		reg = <PRIMARY_MI2S_RX>;
+		clocks = <&q6prmcc LPASS_CLK_ID_PRI_MI2S_IBIT LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
+		clock-names = "bclk";
+	};
 };""",
-    "alor-avr-base.dts drop phantom wcd939x codec and WCD links",
+    "alor-avr-base.dts drop phantom wcd939x and add PRIMARY_MI2S_RX bclk",
 )
 
 OLD_SOCCP_PAS = """\tsoccp_pas: remoteproc-soccp@a3380000 {
@@ -4869,7 +4880,7 @@ NEW_ICC_MK2 = "obj-$(CONFIG_INTERCONNECT_QCOM_MOLOKAI) += qnoc-molokai.o\nobj-$(
 replace_once(ICC_MAKEFILE, OLD_ICC_MK2, NEW_ICC_MK2, "icc qcom Makefile molokai obj")
 
 OLD_CFG7B = "CONFIG_BATTERY_QCOM_BATTMGR=m"
-NEW_CFG7B = """CONFIG_LOCALVERSION="-avr54"
+NEW_CFG7B = """CONFIG_LOCALVERSION="-avr55"
 CONFIG_BATTERY_QCOM_BATTMGR=m
 CONFIG_INTERCONNECT_QCOM_MOLOKAI=y
 CONFIG_PSTORE=y
@@ -7193,4 +7204,4 @@ replace_once(
     "qcom_battmgr.c default charge_ctrl_end to 100 on SM8550/alor",
 )
 
-print("[fix_avr] all Stage 1+2+3+4+5+6+7+8 (fix54: drop phantom wcd939x for dual stereo aw88261 speakers + 90W hot-plug + 100% cap) fixes applied successfully")
+print("[fix_avr] all Stage 1+2+3+4+5+6+7+8 (fix55: q6apmbedai PRIMARY_MI2S_RX bclk for dual aw88261 stereo speakers) fixes applied successfully")
