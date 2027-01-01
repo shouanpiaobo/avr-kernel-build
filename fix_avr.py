@@ -2472,8 +2472,7 @@ replace_once(
 		compatible = "qcom,kaanapali-sndcard", "qcom,sm8450-sndcard";
 		model = "Lenovo Legion Y70";
 
-		pinctrl-0 = <&i2s0_sck_active>, <&i2s0_ws_active>,
-			    <&i2s0_sd0_active>, <&i2s0_sd1_active>;
+		pinctrl-0 = <&lpi_i2s2_default>;
 		pinctrl-names = "default";
 
 		va-dai-link {
@@ -2510,17 +2509,45 @@ replace_once(
 	};
 };
 
+&lpass_tlmm {
+	lpi_i2s2_default: lpi-i2s2-default-state {
+		clk-pins {
+			pins = "gpio10";
+			function = "i2s2_clk";
+			drive-strength = <8>;
+			bias-disable;
+			output-high;
+		};
+
+		ws-pins {
+			pins = "gpio11";
+			function = "i2s2_ws";
+			drive-strength = <8>;
+			bias-disable;
+			output-high;
+		};
+
+		data-pins {
+			pins = "gpio15", "gpio16";
+			function = "i2s2_data";
+			drive-strength = <8>;
+			bias-pull-down;
+			output-high;
+		};
+	};
+};
+
 &q6apmbedai {
 	#address-cells = <1>;
 	#size-cells = <0>;
 
 	dai@10 {
 		reg = <PRIMARY_MI2S_RX>;
-		clocks = <&q6prmcc LPASS_CLK_ID_PRI_MI2S_IBIT LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
+		clocks = <&q6prmcc LPASS_CLK_ID_INT2_MI2S_IBIT LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
 		clock-names = "bclk";
 	};
 };""",
-    "alor-avr-base.dts drop phantom wcd939x and add PRIMARY_MI2S_RX bclk",
+    "alor-avr-base.dts wire dual aw88261 to LPAIF_WSA lpi_i2s2 and INT2_MI2S_IBIT",
 )
 
 OLD_SOCCP_PAS = """\tsoccp_pas: remoteproc-soccp@a3380000 {
