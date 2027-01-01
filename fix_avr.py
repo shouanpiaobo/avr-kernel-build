@@ -2543,11 +2543,11 @@ replace_once(
 
 	dai@10 {
 		reg = <PRIMARY_MI2S_RX>;
-		clocks = <&q6prmcc LPASS_CLK_ID_INT2_MI2S_IBIT LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
+		clocks = <&q6prmcc LPASS_CLK_ID_SPEAKER_I2S_IBIT LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
 		clock-names = "bclk";
 	};
 };""",
-    "alor-avr-base.dts wire dual aw88261 to LPAIF_WSA lpi_i2s2 and INT2_MI2S_IBIT",
+    "alor-avr-base.dts wire dual aw88261 to LPAIF_WSA lpi_i2s2 and SPEAKER_I2S_IBIT",
 )
 
 OLD_SOCCP_PAS = """\tsoccp_pas: remoteproc-soccp@a3380000 {
