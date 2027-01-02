@@ -2312,17 +2312,18 @@ _dts = DTS.read_text(encoding="utf-8")
 if "avr_audio_1p8" not in _dts:
     DTS.write_text(_dts + _audio, encoding="utf-8")
 
-# --- fix53: unique sound-name-prefix for dual aw88261 stereo amps ---
+# --- fix53+fix58: switch dual PID 0x2329 stereo amps to aw88461 (0x23xx gen) with stock ACF + L/R prefixes ---
 replace_once(
     DTS,
     """	aw88261_a: aw88261@34 {
 		compatible = "awinic,aw88261";
 		reg = <0x34>;""",
     """	aw88261_a: aw88261@34 {
-		compatible = "awinic,aw88261";
+		compatible = "awinic,aw88461";
 		reg = <0x34>;
-		sound-name-prefix = "Left";""",
-    "alor-avr-base.dts aw88261_a Left sound-name-prefix",
+		sound-name-prefix = "Left";
+		firmware-name = "aw88261_acf.bin";""",
+    "alor-avr-base.dts aw88261_a aw88461 Left sound-name-prefix + firmware-name",
 )
 replace_once(
     DTS,
@@ -2330,10 +2331,11 @@ replace_once(
 		compatible = "awinic,aw88261";
 		reg = <0x35>;""",
     """	aw88261_b: aw88261@35 {
-		compatible = "awinic,aw88261";
+		compatible = "awinic,aw88461";
 		reg = <0x35>;
-		sound-name-prefix = "Right";""",
-    "alor-avr-base.dts aw88261_b Right sound-name-prefix",
+		sound-name-prefix = "Right";
+		firmware-name = "aw88261_acf.bin";""",
+    "alor-avr-base.dts aw88261_b aw88461 Right sound-name-prefix + firmware-name",
 )
 
 # --- fix54: Y70 has no WCD939x chip on board (only dual aw88261 I2S speakers + VA DMICs);
@@ -2493,6 +2495,7 @@ replace_once(
 
 		primary-i2s-dai-link {
 			link-name = "Primary MI2S Playback";
+			convert-sample-format = "s32_le";
 
 			cpu {
 				sound-dai = <&q6apmbedai PRIMARY_MI2S_RX>;
@@ -2531,7 +2534,7 @@ replace_once(
 			pins = "gpio15", "gpio16";
 			function = "i2s2_data";
 			drive-strength = <8>;
-			bias-pull-down;
+			bias-disable;
 			output-high;
 		};
 	};
@@ -4914,6 +4917,7 @@ CONFIG_PSTORE=y
 CONFIG_PSTORE_CONSOLE=y
 CONFIG_PSTORE_RAM=y
 CONFIG_SND_SOC_AW88261=m
+CONFIG_SND_SOC_AW88461=m
 CONFIG_TEE_FP=y"""
 replace_once(DEV_CFG, OLD_CFG7B, NEW_CFG7B, "devices/avr/kernel.config molokai icc + pstore + tee_fp + localversion")
 
@@ -4959,6 +4963,83 @@ replace_once(AW88261, OLD_AW_ID, NEW_AW_ID, "aw88261.c accept PID 0x2329")
 OLD_AW_CID = "\taw_dev->chip_id = AW88261_CHIP_ID;\n"
 NEW_AW_CID = "\taw_dev->chip_id = chip_id;\n"
 replace_once(AW88261, OLD_AW_CID, NEW_AW_CID, "aw88261.c chip_id from read chip id")
+
+
+# --- fix58: aw88461 driver support for Y70 Awinic PID 0x2329 + stock ACF regs ---
+AW88461 = ROOT / "sound/soc/codecs/aw88461.c"
+replace_once(
+    AW88461,
+    """\tret = regmap_read_poll_timeout(map, AW88461_SYSST, status,
+\t\t\t\t       (status & AW88461_PLL_LOCK) == AW88461_PLL_LOCK ||
+\t\t\t\t       !aw88461_active(amp),
+\t\t\t\t       2000, 100000);
+\tif (ret) {
+\t\tdev_err(amp->aw_dev.dev, "PLL lock failed: %d, status %#x\\n", ret, status);
+\t\tgoto stop;
+\t}""",
+    """\tret = regmap_read_poll_timeout(map, AW88461_SYSST, status,
+\t\t\t\t       (status & AW88461_PLL_LOCK) == AW88461_PLL_LOCK ||
+\t\t\t\t       !aw88461_active(amp),
+\t\t\t\t       2000, 100000);
+\tif (ret) {
+\t\tdev_err(amp->aw_dev.dev, "PLL lock failed: %d, status %#x\\n", ret, status);
+\t\taw88461_stop(amp);
+\t\treturn ret;
+\t}""",
+    "aw88461.c non-latching stop on transient PLL timeout",
+)
+replace_once(
+    AW88461,
+    """\tret = regmap_read_poll_timeout(map, AW88461_SYSST, status,
+\t\t\t\t       (status & ready) == ready || !aw88461_active(amp),
+\t\t\t\t       2000, 20000);
+\tif (ret) {
+\t\tdev_err(amp->aw_dev.dev, "amplifier ready failed: %d, status %#x\\n", ret, status);
+\t\tgoto stop;
+\t}""",
+    """\tret = regmap_read_poll_timeout(map, AW88461_SYSST, status,
+\t\t\t\t       (status & ready) == ready || !aw88461_active(amp),
+\t\t\t\t       2000, 50000);
+\tif (ret) {
+\t\tdev_err(amp->aw_dev.dev, "amplifier ready failed: %d, status %#x\\n", ret, status);
+\t\taw88461_stop(amp);
+\t\treturn ret;
+\t}""",
+    "aw88461.c 50ms ready timeout + non-latching stop",
+)
+replace_once(
+    AW88461,
+    """\t\tif (!((address >= 3 && address <= 0x1f) ||
+\t\t      (address >= 0x30 && address <= 0x38) ||
+\t\t      (address >= 0x3a && address <= 0x3f) ||
+\t\t      (address >= 0x50 && address <= 0x6d)))""",
+    """\t\tif (!((address >= 3 && address <= 0x20) ||
+\t\t      (address >= 0x30 && address <= 0x38) ||
+\t\t      (address >= 0x3a && address <= 0x3f) ||
+\t\t      (address >= 0x50 && address <= 0x71)))""",
+    "aw88461.c allow PID 0x2329 ACF regs 0x20 and 0x6e..0x71",
+)
+replace_once(
+    AW88461,
+    """\tusleep_range(1000, 1200);
+\tgpiod_set_value_cansleep(amp->reset, 0);
+\tusleep_range(2000, 2500);
+\tret = regmap_read(amp->aw_dev.regmap, AW88461_ID, &id);
+\tif (ret)
+\t\treturn ret;
+\tif (id != AW88461_CHIP_ID)
+\t\treturn dev_err_probe(&client->dev, -ENODEV, "unexpected chip ID %#x\\n", id);""",
+    """\tusleep_range(2000, 2500);
+\tgpiod_set_value_cansleep(amp->reset, 0);
+\tusleep_range(5000, 6000);
+\tret = regmap_read(amp->aw_dev.regmap, AW88461_ID, &id);
+\tif (ret)
+\t\treturn ret;
+\tif (id != AW88461_CHIP_ID && id != 0x2329)
+\t\treturn dev_err_probe(&client->dev, -ENODEV, "unexpected chip ID %#x\\n", id);
+\tamp->aw_dev.chip_id = id;""",
+    "aw88461.c accept PID 0x2329 and propagate chip_id for ACF load",
+)
 
 
 # --- fix47: Port Motorola Goodix THP driver (/dev/thp + /dev/input_agent + failsafe) ---
@@ -7231,4 +7312,4 @@ replace_once(
     "qcom_battmgr.c default charge_ctrl_end to 100 on SM8550/alor",
 )
 
-print("[fix_avr] all Stage 1+2+3+4+5+6+7+8 (fix55: q6apmbedai PRIMARY_MI2S_RX bclk for dual aw88261 stereo speakers) fixes applied successfully")
+print("[fix_avr] all Stage 1+2+3+4+5+6+7+8 (fix58: aw88461 PID 0x2329 + stock 32-bit/64FS PRIMARY_MI2S_RX) fixes applied successfully")
